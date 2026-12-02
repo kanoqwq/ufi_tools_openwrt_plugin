@@ -44,17 +44,6 @@ export function handle(ctx) {
 		return ctx.json({ is_weak_token: !!st.is_weak_token });
 	}
 
-	if (p == '/api/set_token' && m == 'POST') {
-		let body = ctx.read_json();
-		if (!body) return ctx.error('JSON 解析失败', 400);
-		let token = trim('' + (body.token || ''));
-		if (token == '') return ctx.error('请提供 token', 400);
-		if (length(token) < 8 || length(token) > 128) return ctx.error('token 长度需为 8~128 位', 400);
-		if (!match(token, /[a-zA-Z]/) || !match(token, /[0-9]/)) return ctx.error('口令需要至少同时包含数字和字母', 400);
-		cfg.set_login_token(token);
-		return ctx.json({ result: 'success' });
-	}
-
 	if (p == '/api/get_res_server' && m == 'GET') {
 		let st = cfg.load_state();
 		return ctx.json({ res_server: st.res_server || 'https://pan.kanokano.cn' });

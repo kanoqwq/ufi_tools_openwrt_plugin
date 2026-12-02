@@ -3,7 +3,7 @@ name = "ufi-vroot"
 version = "0.1.0"
 edition = "2021"
 description = "Mount-namespace virtual Android root (/data, /sdcard, /system/bin) for UFI-TOOLS OpenWrt plugin"
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [profile.release]
 opt-level = "z"

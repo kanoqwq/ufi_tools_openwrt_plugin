@@ -2,7 +2,7 @@
 # End-to-end test of /usr/libexec/ufi-tools/vroot-mgr (info, backup, inspect, restore, clean-vroot, clean-all, security checks).
 set -eu
 
-APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r14.apk}"
+APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r15.apk}"
 
 echo "=== [1/7] Offline APK install & ucode compile check ==="
 apk add --allow-untrusted --no-network --no-scripts "$APK_FILE" >/dev/null

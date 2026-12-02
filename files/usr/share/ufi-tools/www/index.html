@@ -68,10 +68,8 @@
                             <button class="btn REFRESH_BTN" data-i18n="stop_refresh">停止刷新</button>
                             <button id="REBOOT" class="btn" data-i18n="reboot"
                                 onclick="createToast(t('please_login'),'red')">重启设备</button>
-                            <button id="SHUTDOWN" background-color: var(--dark-btn-color);" class="btn"
+                            <button id="SHUTDOWN" style="background-color: var(--dark-btn-color);" class="btn"
                                 data-i18n="shutdown" onclick="createToast(t('please_login'),'red')">关闭电源</button>
-                            <button id="CHANGETOKEN" class="btn" data-i18n="change_token"
-                                onclick="createToast(t('please_login'),'red')">更改口令</button>
                             <button id="BG_SETTING" class="btn" data-i18n="bg_setting"
                                 onclick="createToast(t('please_login'),'red')">主题背景</button>
                             <button id="PLUGIN_SETTING" class="btn" data-i18n="plugin_setting"
@@ -1528,39 +1526,6 @@
                         <div class="btn" style="text-align: right;">
                             <button type="submit" data-i18n="submit_btn">提交</button>
                             <button type="button" onclick="onCloseChangePassForm()" data-i18n="close_btn">关闭</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-            <!-- 更改token模态框 -->
-            <div class="mask" id="changeTokenModal" style="display: none">
-                <div class="modal">
-                    <div class="title" data-i18n="change_token_title">更改登录口令</div>
-
-                    <div class="title" style="margin-top: 10px;font-size: .7rem;" data-i18n="token_change_notice">
-                        密码最短为8位，至少包含字母和数字</div>
-                    <form onsubmit="handleChangeToken(event)" id="changeTokenForm">
-                        <div class="content" style="overflow-y: scroll; padding: 15px; width: 66vw; max-width: 400px;">
-                            <div class="item" style="margin: 10px auto;">
-                                <label style="display: flex; align-items: center;">
-                                    <span style="flex: 1;" data-i18n="new_token">新的口令：</span>
-                                    <input style="flex: 1;padding: 4px 6px;width: 100%;" name="newToken" type="password"
-                                        placeholder="新口令" autocomplete="new-token"
-                                        data-i18n-placeholder="new_token_placeholder">
-                                </label>
-                            </div>
-                            <div class="item" style="margin: 10px auto;">
-                                <label style="display: flex; align-items: center;">
-                                    <span style="flex: 1;" data-i18n="confirm_token">确认口令：</span>
-                                    <input style="flex: 1;padding: 4px 6px;width: 100%;" name="confirmToken"
-                                        type="password" placeholder="确认口令" autocomplete="new-token"
-                                        data-i18n-placeholder="confirm_token_placeholder">
-                                </label>
-                            </div>
-                        </div>
-                        <div class="btn" style="text-align: right;">
-                            <button type="submit" data-i18n="submit_btn">提交</button>
-                            <button type="button" onclick="onCloseChangeTokenForm()" data-i18n="close_btn">关闭</button>
                         </div>
                     </form>
                 </div>

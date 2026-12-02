@@ -3,7 +3,7 @@
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12%20APKv3-00B5E2?logo=openwrt&logoColor=white)](https://openwrt.org/)
 [![Arch](https://img.shields.io/badge/arch-aarch64__generic-blue)](#构建与打包)
 [![Runtime](https://img.shields.io/badge/runtime-ucode%20%2B%20Rust-orange)](#架构与特性)
-[![License](https://img.shields.io/badge/license-MIT-green)](#许可证)
+[![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
 将 [UFI-TOOLS](https://github.com/kanoqwq/UFI-TOOLS) 原生移植为 OpenWrt 25.12 `.apk` 插件，完整复用 OpenWrt 原生蜂窝/热点/短信/流量服务，并在独立 Linux Mount Namespace 中为现有 UFI-TOOLS 生态插件（如 OpenList、EasyTier、AdGuardHome、Tailscale 等）提供隔离的 Android 13 兼容运行环境。
 
@@ -60,7 +60,7 @@
 将编译好的 `.apk` 上传到设备 `/tmp/` 后执行：
 
 ```sh
-apk add --allow-untrusted /tmp/ufi-tools-1.3.3-r14.apk
+apk add --allow-untrusted /tmp/ufi-tools-1.3.3-r15.apk
 /etc/init.d/ufi-tools status
 ```
 
@@ -72,7 +72,7 @@ apk add --allow-untrusted --no-network /tmp/ufi-tools-1.3.3-r14.apk
 
 安装完成后：
 
-- 浏览器访问 `http://<设备IP>:2333`（初始默认口令为 **`admin`**，请登录后在网页或 LuCI 中及时修改）。
+- 浏览器访问 `http://<设备IP>:2333`（初始默认口令为 **`admin`**，请在 LuCI 后台 `服务 -> UFI-TOOLS` 中修改）。
 - 在 LuCI 后台进入 **服务 -> UFI-TOOLS** 管理端口、口令、服务重启及虚拟环境备份/恢复/清理。
 - 命令行诊断：`ufi-vroot status` 或 `ubus call ufi.tools status`。
 
@@ -164,4 +164,4 @@ sh /work/tests/test_openlist_bionic.sh   # 真实 openlist-android-arm64 Bionic 
 
 - 上游项目：[kanoqwq/UFI-TOOLS](https://github.com/kanoqwq/UFI-TOOLS)
 - OpenWrt 固件适配：[kanoqwq/e5-linux](https://github.com/kanoqwq/e5-linux)、[kanoqwq/mu300-linux](https://github.com/kanoqwq/mu300-linux)、[kanoqwq/u30pro_openwrt](https://github.com/kanoqwq/u30pro_openwrt)
-- 本仓库采用 **MIT License** 开源。
+- 本仓库采用 **[GNU General Public License v3.0 (GPLv3)](LICENSE)** 开源。

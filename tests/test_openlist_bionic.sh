@@ -3,7 +3,7 @@
 # (UPX-packed Go android/arm64 + Bionic linker64) running inside ufi-vroot on OpenWrt 25.12.
 set -eu
 
-APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r14.apk}"
+APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r15.apk}"
 OL_URL="https://pan.kanokano.cn/d/UFI-TOOLS-UPDATE/plugins/openlist-android-arm64.tar.gz"
 
 apk add --allow-untrusted --no-network --no-scripts "$APK_FILE" >/dev/null

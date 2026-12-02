@@ -5,7 +5,7 @@ set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG_NAME="ufi-tools"
-PKG_VER="1.3.3-r14"
+PKG_VER="1.3.3-r15"
 PKG_ARCH="${PKG_ARCH:-aarch64_generic}"
 RUST_TARGET="${RUST_TARGET:-aarch64-unknown-linux-musl}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/out}"
@@ -73,7 +73,7 @@ if [ -n "$APK_CMD" ] && [ -x "$APK_CMD" ] && "$APK_CMD" mkpkg --help 2>&1 | grep
         --info "version:${PKG_VER}" \
         --info "arch:${PKG_ARCH}" \
         --info "description:UFI-TOOLS web console and virtualized plugin runtime for Unisoc OpenWrt" \
-        --info "license:MIT" \
+        --info "license:GPL-3.0-or-later" \
         --info "url:https://github.com/kanoqwq/UFI-TOOLS" \
         --info "depends:uhttpd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ucode-mod-uloop ucode-mod-socket liblucihttp-ucode luci-base ca-bundle" \
         --script "post-install:$STAGE/post-install" \

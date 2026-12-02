@@ -498,7 +498,6 @@ function main_func() {
         initPluginSetting()
         initTheme()
         initBGBtn()
-        initChangeTokenData()
         adbQuery()
         loadTitle()
         initATBtn()
@@ -506,7 +505,6 @@ function main_func() {
         initUSBStatusManagementBtn()
         initAdvanceTools()
         initTerms()
-        initCheckWeakToken()
         initTTYD()
         initScheduledTask()
         initSmsForwardModal()
@@ -2721,84 +2719,7 @@ function main_func() {
         closeModal('#advanceModal')
     }
 
-    //更改口令
-    initChangeTokenData = async () => {
-        const el = document.querySelector("#CHANGETOKEN")
-        if (!(await initRequestData()) || !el) {
-            el.onclick = () => createToast(t('toast_please_login'), 'red')
-            el.style.backgroundColor = 'var(--dark-btn-disabled-color)'
-            return null
-        }
-        el.style.backgroundColor = ''
-        el.onclick = async () => {
-            showModal('#changeTokenModal')
-        }
-    }
-    initChangeTokenData()
-
-    //更改口令
-    const handleChangeToken = async (e) => {
-        e.preventDefault()
-        const form = e.target
-        const formData = new FormData(form);
-        const newToken = formData.get('newToken')
-        const confirmToken = formData.get('confirmToken')
-        const exp = /^(?=.*[a-zA-Z])(?=.*\d).{8,128}$/
-        if (!newToken || newToken.trim() == '') return createToast(t('toast_please_input_new_token'), 'red')
-        if (!confirmToken || confirmToken.trim() == '') return createToast(t('toast_please_input_new_conform_token'), 'red')
-        if (newToken != confirmToken) return createToast(t('toast_token_not_eqal'), 'red')
-        if (newToken.trim().length < 8) return createToast(t('toast_token_too_short'), 'red')
-        if (!exp.test(newToken)) return createToast(t('toast_token_invalid'), 'red')
-        try {
-            try {
-                const res = await (await fetchWithTimeout(`${KANO_baseURL}/set_token`, {
-                    method: 'POST',
-                    headers: common_headers,
-                    body: JSON.stringify({
-                        token: newToken.trim()
-                    })
-                })).json()
-                if (res && res.result == 'success') {
-                    createToast(t('toast_change_success'), 'green')
-                    const new_token = SHA256(newToken.trim()).toLowerCase()
-                    KANO_TOKEN = new_token
-                    common_headers.authorization = KANO_TOKEN
-                    localStorage.setItem('kano_sms_token', new_token)
-                    form.reset()
-                    const md = createModal({
-                        name: "kano_token_confirm",
-                        noBlur: true,
-                        isMask: true,
-                        title: t('remind_your_token'),
-                        contentStyle: "font-size:12px",
-                        onClose: () => {
-                            return true
-                        },
-                        onConfirm: () => {
-                            return true
-                        },
-                        content: `<div><p class="title" style="margin:6px 0">${t('remind_your_token_text')}</p><h1 onclick="copyText(event)" style="text-align:center">${newToken}</h1></div>`
-                    })
-                    closeModal('#changeTokenModal', 300, () => {
-                        showModal(md.id)
-                    })
-                } else {
-                    throw t('toast_change_failed')
-                }
-            } catch {
-                createToast(t('toast_change_failed'), 'red')
-            }
-        } catch {
-            createToast(t('toast_login_failed_check_network_and_pwd'), 'red')
-            closeModal('#changeTokenModal')
-        }
-    }
-
-    const onCloseChangeTokenForm = () => {
-        const form = document.querySelector("#changeTokenForm")
-        form && form.reset()
-        closeModal("#changeTokenModal")
-    }
+    // 登录口令改由 OpenWrt LuCI（服务 -> UFI-TOOLS）统一管理
 
     // 控制测速请求的中断器
     let speedFlag = false;
@@ -5914,9 +5835,6 @@ echo ${flag ? '1' : '0'} > /sys/devices/system/cpu/cpu3/online
                     if (res.result == "success") {
                         createToast(t('accept'))
                     }
-                }).finally((res) => {
-                    //同意后检查弱口令
-                    initCheckWeakToken()
                 })
                 return true
             },
@@ -5942,69 +5860,7 @@ echo ${flag ? '1' : '0'} > /sys/devices/system/cpu/cpu3/online
     }
     initTerms()
 
-    const initCheckWeakToken = async () => {
-        if (!(await initRequestData())) {
-            return null
-        }
-
-        // 没同意用户许可就不要显示
-        if (!(await getTermsAcceptance())) {
-            return null
-        }
-
-        if (await checkWeakToken()) {
-            const stor_name = 'weakTokenToastLater'
-            const threeDaysMill = 259200000
-            try {
-                const now_exp = localStorage.getItem(stor_name)
-                if (now_exp) {
-                    if (now_exp - Date.now() > 0) {
-                        const t = new Date(now_exp - Date.now())
-                        console.log(`弱口令弹窗还剩：${t.getTime() / 1000 / 60 / 60 / 24} 天`);
-                        //三天内不提示
-                        return
-                    }
-                } else {
-                    throw new Error("now_exp为空")
-                }
-            } catch {
-                console.error("weakTokenToastLater格式不合法,即将删除此stor");
-                localStorage.removeItem(stor_name)
-            }
-            const { el, close } = createFixedToast('weak_token_toast', `
-                <div style="pointer-events:all;width:80vw;max-width:300px;">
-                <div class="title" style="margin:0" data-i18n="system_notice">${t('system_notice')}</div>
-                <p>${t("weak_token_detected")}</p>
-                <div style="display:flex;gap:10px">
-                    <button id="close_weak_token_toast_btn" style="width:100%;font-size:.64rem;margin-top:5px" data-i18n="change_token_now">${t("change_token_now")}</button>
-                    <button id="close_3_days_weak_token_toast_btn" style="width:100%;font-size:.64rem;margin-top:5px" data-i18n="three_days_later">${t("three_days_later")}</button>
-                </div>
-                </div>
-                `, 'red')
-            const btn = el.querySelector('#close_weak_token_toast_btn')
-            const btn3Days = el.querySelector('#close_3_days_weak_token_toast_btn')
-
-            if (!btn) {
-                close()
-                return
-            }
-            btn.onclick = () => {
-                close()
-                showModal("#changeTokenModal")
-            }
-
-            if (!btn3Days) {
-                close()
-                return
-            }
-            btn3Days.onclick = () => {
-                localStorage.setItem(stor_name, Date.now() + threeDaysMill)
-                createToast(t('three_days_later_info'))
-                close()
-            }
-        }
-    }
-    initCheckWeakToken()
+    // 弱口令提示与口令修改已统一移至 OpenWrt LuCI（服务 -> UFI-TOOLS）
 
     // OpenWrt 版本已移除 device_id / userid 上报与黑名单等级机制
     const initMessage = async () => null
@@ -8747,8 +8603,6 @@ echo ${flag ? '1' : '0'} > /sys/devices/system/cpu/cpu3/online
         handleOpenUploadFilesList,
         clearAPPUploadData,
         closeUSBStatusModal,
-        onCloseChangeTokenForm,
-        handleChangeToken,
         toggleLogCat,
         toggleWakeLock,
         toggleAutoUpdate,
