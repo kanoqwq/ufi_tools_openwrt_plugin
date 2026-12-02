@@ -142,25 +142,31 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/openwrt-host-apk
-          key: openwrt-host-apk-${{ env.OPENWRT_VER }}-${{ env.OPENWRT_SDK_SHA256 }}
+          key: openwrt-host-apk-v2-${{ env.OPENWRT_VER }}-${{ env.OPENWRT_SDK_SHA256 }}
 
       - name: Fetch OpenWrt 25.12 host apk binary (if not cached)
         if: steps.cache-apk.outputs.cache-hit != 'true'
         run: |
-          mkdir -p /tmp/openwrt-host-apk /tmp/sdk-dl
+          mkdir -p /tmp/openwrt-host-apk/bin /tmp/openwrt-host-apk/lib /tmp/sdk-dl
           URL="https://downloads.openwrt.org/releases/${OPENWRT_VER}/targets/armsr/armv8/${OPENWRT_SDK_FILE}"
           curl -fsSL --retry 3 -o "/tmp/sdk-dl/${OPENWRT_SDK_FILE}" "$URL"
           echo "${OPENWRT_SDK_SHA256}  /tmp/sdk-dl/${OPENWRT_SDK_FILE}" | sha256sum -c -
-          tar --zstd -xf "/tmp/sdk-dl/${OPENWRT_SDK_FILE}" -C /tmp/sdk-dl --wildcards '*/staging_dir/host/bin/apk'
-          cp /tmp/sdk-dl/*/staging_dir/host/bin/apk /tmp/openwrt-host-apk/apk
-          chmod 0755 /tmp/openwrt-host-apk/apk
+          tar --zstd -xf "/tmp/sdk-dl/${OPENWRT_SDK_FILE}" -C /tmp/sdk-dl \
+            --wildcards '*/staging_dir/host/bin/apk' '*/staging_dir/host/bin/.apk.bin' '*/staging_dir/host/lib/*'
+          cp -a /tmp/sdk-dl/*/staging_dir/host/bin/apk /tmp/openwrt-host-apk/bin/
+          if [ -f /tmp/sdk-dl/*/staging_dir/host/bin/.apk.bin ]; then
+            cp -a /tmp/sdk-dl/*/staging_dir/host/bin/.apk.bin /tmp/openwrt-host-apk/bin/
+          fi
+          cp -a /tmp/sdk-dl/*/staging_dir/host/lib/. /tmp/openwrt-host-apk/lib/
+          chmod 0755 /tmp/openwrt-host-apk/bin/apk
           rm -rf /tmp/sdk-dl
-          /tmp/openwrt-host-apk/apk --version
+          /tmp/openwrt-host-apk/bin/apk --version
+          /tmp/openwrt-host-apk/bin/apk mkpkg --help | head -n 5
 
       - name: Package OpenWrt 25.12 APKv3
         env:
           PKG_VER: ${{ steps.meta.outputs.pkg_ver }}
-          APK_BIN: /tmp/openwrt-host-apk/apk
+          APK_BIN: /tmp/openwrt-host-apk/bin/apk
           UFI_VROOT_BIN: ${{ github.workspace }}/vroot/target/aarch64-unknown-linux-musl/release/ufi-vroot
         run: |
           sh scripts/build-apk.sh
