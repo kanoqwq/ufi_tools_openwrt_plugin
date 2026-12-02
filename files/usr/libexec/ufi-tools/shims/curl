@@ -1,0 +1,96 @@
+#!/bin/sh
+# OpenWrt compatibility shim for curl (delegates to /usr/bin/curl when installed,
+# otherwise translates common plugin/webhook flags to uclient-fetch on minimal images).
+if [ -x /usr/bin/curl ]; then
+    exec /usr/bin/curl "$@"
+fi
+if [ -x /bin/curl ]; then
+    exec /bin/curl "$@"
+fi
+
+out="-"
+method=""
+body=""
+body_file=""
+has_body=0
+timeout="30"
+insecure=""
+spider=""
+url=""
+
+# Collect -H headers safely into newline-delimited list
+hdr_file=""
+cleanup() {
+    [ -n "$hdr_file" ] && rm -f "$hdr_file"
+}
+trap cleanup EXIT
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o|--output) out="$2"; shift 2 ;;
+        -X|--request) method="$2"; shift 2 ;;
+        -I|--head) spider="--spider"; shift ;;
+        -d|--data|--data-raw|--data-binary|--data-urlencode)
+            has_body=1
+            case "$2" in
+                @*) body_file="${2#@}"; body="" ;;
+                *)  body="$2"; body_file="" ;;
+            esac
+            shift 2 ;;
+        -H|--header)
+            if [ -z "$hdr_file" ]; then
+                hdr_file=$(mktemp /tmp/ufi-curl-hdr.XXXXXX 2>/dev/null || echo "/tmp/ufi-curl-hdr.$$")
+                : > "$hdr_file"
+            fi
+            printf '%s\n' "$2" >> "$hdr_file"
+            shift 2 ;;
+        -m|--max-time|--connect-timeout) timeout="${2%%.*}"; shift 2 ;;
+        -k|--insecure) insecure="--no-check-certificate"; shift ;;
+        -A|--user-agent)
+            if [ -z "$hdr_file" ]; then
+                hdr_file=$(mktemp /tmp/ufi-curl-hdr.XXXXXX 2>/dev/null || echo "/tmp/ufi-curl-hdr.$$")
+                : > "$hdr_file"
+            fi
+            printf 'User-Agent: %s\n' "$2" >> "$hdr_file"
+            shift 2 ;;
+        -L|--location|-s|-S|-sS|-f|-fsS|-fsSL|-sSL|-C|-w|-D|--retry|--retry-delay|--progress-bar|--max-redirs)
+            case "$1" in -C|-w|-D|--retry|--retry-delay|--max-redirs) shift 2 ;; *) shift ;; esac ;;
+        http://*|https://*) url="$1"; shift ;;
+        *) shift ;;
+    esac
+done
+
+[ -n "$url" ] || { echo "curl shim: missing URL" >&2; exit 2; }
+set -- uclient-fetch -q -T "${timeout:-30}" -O "$out"
+[ -n "$insecure" ] && set -- "$@" "$insecure"
+[ -n "$spider" ] && set -- "$@" "$spider"
+
+if [ -n "$hdr_file" ] && [ -s "$hdr_file" ]; then
+    while IFS= read -r hline; do
+        [ -n "$hline" ] && set -- "$@" "--header=$hline"
+    done < "$hdr_file"
+fi
+
+if [ "$has_body" = "1" ]; then
+    if [ -n "$method" ] && [ "$method" != "POST" ]; then
+        set -- "$@" "--method=$method"
+        if [ -n "$body_file" ]; then
+            set -- "$@" "--body-file=$body_file"
+        else
+            set -- "$@" "--body-data=$body"
+        fi
+    else
+        if [ -n "$body_file" ]; then
+            set -- "$@" "--post-file=$body_file"
+        else
+            set -- "$@" "--post-data=$body"
+        fi
+    fi
+elif [ -n "$method" ]; then
+    set -- "$@" "--method=$method"
+fi
+
+rc=0
+"$@" "$url" || rc=$?
+cleanup
+exit "$rc"

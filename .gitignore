@@ -1,0 +1,4 @@
+/vroot/target/
+/out/
+*.apk
+*.tar.gz

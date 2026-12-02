@@ -1,0 +1,3 @@
+#!/bin/sh
+# Android am/pm compatibility stub inside ufi-vroot (OpenWrt has no Android Binder/PMS)
+exit 0

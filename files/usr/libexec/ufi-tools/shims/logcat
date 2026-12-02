@@ -1,0 +1,8 @@
+#!/bin/sh
+# Android logcat compatibility shim -> OpenWrt logread
+for arg in "$@"; do
+    case "$arg" in
+        -d) exec logread ;;
+    esac
+done
+exec logread -f

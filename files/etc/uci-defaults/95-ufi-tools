@@ -1,0 +1,5 @@
+#!/bin/sh
+mkdir -p /etc/ufi-tools/uploads /run/ufi-tools
+chmod 0700 /etc/ufi-tools
+/etc/init.d/ufi-tools enable >/dev/null 2>&1 || true
+exit 0

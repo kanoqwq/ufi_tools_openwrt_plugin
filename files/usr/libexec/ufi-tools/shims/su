@@ -1,0 +1,14 @@
+#!/bin/sh
+# Android su compatibility shim inside ufi-vroot (OpenWrt already runs as root)
+if [ "$1" = "-c" ]; then
+    shift
+    exec /bin/sh -c "$*"
+fi
+if [ "$1" = "0" ] && [ "$2" = "-c" ]; then
+    shift 2
+    exec /bin/sh -c "$*"
+fi
+if [ $# -eq 0 ]; then
+    exec /bin/sh
+fi
+exec "$@"

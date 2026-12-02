@@ -1,0 +1,14 @@
+#!/bin/sh
+# Android setprop compatibility shim inside ufi-vroot
+[ $# -ge 2 ] || exit 1
+key="$1"
+val="$2"
+PROP_FILE="/data/local/tmp/.ufi_props"
+mkdir -p /data/local/tmp 2>/dev/null || true
+touch "$PROP_FILE" 2>/dev/null || true
+
+tmp="${PROP_FILE}.tmp.$$"
+awk -F= -v k="$key" '$1!=k { print }' "$PROP_FILE" > "$tmp" 2>/dev/null || true
+printf '%s=%s\n' "$key" "$val" >> "$tmp"
+mv "$tmp" "$PROP_FILE"
+exit 0

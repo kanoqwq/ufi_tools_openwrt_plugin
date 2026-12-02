@@ -1,0 +1,20 @@
+#!/bin/sh
+# Android dumpsys compatibility shim (battery / wifi)
+case "$1" in
+    battery)
+        for p in /sys/class/power_supply/battery /sys/class/power_supply/sc27xx-fgu /sys/class/power_supply/*; do
+            [ -d "$p" ] && [ -r "$p/capacity" ] || continue
+            cap=$(cat "$p/capacity" 2>/dev/null || echo 0)
+            volt=$(cat "$p/voltage_now" 2>/dev/null || echo 0)
+            temp=$(cat "$p/temp" 2>/dev/null || echo 0)
+            st=$(cat "$p/status" 2>/dev/null || echo Unknown)
+            printf 'Current Battery Service state:\n  level: %s\n  scale: 100\n  voltage: %s\n  temperature: %s\n  status: %s\n' "$cap" "$((volt / 1000))" "$temp" "$st"
+            exit 0
+        done
+        printf 'Current Battery Service state:\n  present: false\n'
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

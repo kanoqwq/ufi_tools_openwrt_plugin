@@ -1,0 +1,94 @@
+#!/bin/sh /etc/rc.common
+# UFI-TOOLS OpenWrt procd service:
+#   1. Initializes ufi-vroot virtual mount namespace (/data, /sdcard, /system/bin)
+#   2. Runs a dedicated uhttpd + uhttpd-mod-ucode server on configured port (default 2333)
+#   3. Runs the ucode uloop/ubus background daemon (scheduled tasks, data limit, boot script)
+
+START=92
+STOP=15
+USE_PROCD=1
+
+VROOT_BIN="/usr/bin/ufi-vroot"
+UHTTPD_BIN="/usr/sbin/uhttpd"
+DAEMON_BIN="/usr/libexec/ufi-tools/daemon.uc"
+NS_PATH="/run/ufi-tools/vroot.mntns"
+
+load_cfg() {
+	config_load ufi_tools
+	config_get_bool ENABLED main enabled 1
+	config_get PORT main port 2333
+	config_get_bool LISTEN_V6 main listen_ipv6 1
+	config_get VROOT_DIR main vroot_dir /opt/ufi-tools/vroot
+}
+
+start_service() {
+	load_cfg
+	[ "$ENABLED" = "1" ] || return 0
+
+	mkdir -p /etc/ufi-tools/uploads /run/ufi-tools
+
+	# Initialize virtual Android root mount namespace without touching real /
+	if [ -x "$VROOT_BIN" ]; then
+		"$VROOT_BIN" init \
+			--root "$VROOT_DIR" \
+			--ns "$NS_PATH" \
+			--shims /usr/libexec/ufi-tools/shims \
+			--uploads /etc/ufi-tools/uploads || \
+			logger -t ufi-tools "Warning: ufi-vroot init failed; shell commands will use per-call fallback"
+	fi
+
+	# 1. Dedicated HTTP server serving Web UI + /api/*
+	#    Uses uhttpd-mod-ucode when installed (full env.headers support), o
+	#    ufi-vroot httpd (full-header HTTP/1.1 -> ucode CGI bridge) otherwise,
+	#    since stock uhttpd CGI strips custom KanoAuth headers (kano-t, kano-sign).
+	procd_open_instance httpd
+	if [ -f /usr/lib/uhttpd_ucode.so ]; then
+		procd_set_param command "$UHTTPD_BIN" -f \
+			-h /usr/share/ufi-tools/www \
+			-r "UFI-TOOLS" \
+			-I index.html \
+			-D \
+			-t 360 -T 30 -k 20 -n 32 -N 100 \
+			-o /api -O /usr/share/ufi-tools/api.uc \
+			-p "0.0.0.0:${PORT}"
+		[ "$LISTEN_V6" = "1" ] && procd_append_param command -p "[::]:${PORT}"
+	else
+		local listen_addr="0.0.0.0:${PORT}"
+		[ "$LISTEN_V6" = "1" ] && [ -d /proc/sys/net/ipv6 ] && listen_addr="[::]:${PORT}"
+		procd_set_param command "$VROOT_BIN" httpd \
+			--listen "$listen_addr" \
+			--www /usr/share/ufi-tools/www \
+			--cgi /usr/share/ufi-tools/www/cgi-bin/ufi-api \
+			--api-prefix /api
+	fi
+	procd_set_param env \
+		UFI_VROOT_DIR="$VROOT_DIR" \
+		UFI_VROOT_NS="$NS_PATH" \
+		UFI_TOOLS_DATA_DIR="/etc/ufi-tools" \
+		UFI_TOOLS_RUN_DIR="/run/ufi-tools"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_close_instance
+
+	# 2. Background ucode daemon (ubus ufi.tools, scheduled tasks, data-limit, boot script)
+	procd_open_instance daemon
+	procd_set_param command /usr/bin/ucode "$DAEMON_BIN"
+	procd_set_param env \
+		UFI_VROOT_DIR="$VROOT_DIR" \
+		UFI_VROOT_NS="$NS_PATH" \
+		UFI_TOOLS_DATA_DIR="/etc/ufi-tools" \
+		UFI_TOOLS_RUN_DIR="/run/ufi-tools"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	if [ -x "$VROOT_BIN" ]; then
+		"$VROOT_BIN" teardown --ns "$NS_PATH" 2>/dev/null || true
+	fi
+}
+
+service_triggers() {
+	procd_add_reload_trigger "ufi_tools"
+}

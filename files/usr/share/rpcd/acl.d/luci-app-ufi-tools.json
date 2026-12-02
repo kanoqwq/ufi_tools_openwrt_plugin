@@ -1,0 +1,36 @@
+{
+	"luci-app-ufi-tools": {
+		"description": "Grant access to UFI-TOOLS configuration, status and vroot management",
+		"read": {
+			"cgi-io": [ "download" ],
+			"ubus": {
+				"ufi.tools": [ "status" ],
+				"service": [ "list" ],
+				"file": [ "exec", "read", "stat" ]
+			},
+			"file": {
+				"/tmp/ufi-tools-backup.tar.gz": [ "read" ],
+				"/usr/libexec/ufi-tools/vroot-mgr info": [ "exec" ],
+				"/usr/libexec/ufi-tools/vroot-mgr backup": [ "exec" ],
+				"/usr/libexec/ufi-tools/vroot-mgr backup-vroot": [ "exec" ]
+			},
+			"uci": [ "ufi_tools" ]
+		},
+		"write": {
+			"cgi-io": [ "upload" ],
+			"ubus": {
+				"ufi.tools": [ "set_token", "restart" ],
+				"rc": [ "init" ],
+				"file": [ "exec", "remove", "write" ]
+			},
+			"file": {
+				"/tmp/ufi-tools-restore.tar.gz": [ "write", "remove" ],
+				"/usr/libexec/ufi-tools/vroot-mgr inspect /tmp/ufi-tools-restore.tar.gz": [ "exec" ],
+				"/usr/libexec/ufi-tools/vroot-mgr restore /tmp/ufi-tools-restore.tar.gz": [ "exec" ],
+				"/usr/libexec/ufi-tools/vroot-mgr clean-vroot": [ "exec" ],
+				"/usr/libexec/ufi-tools/vroot-mgr clean-all": [ "exec" ]
+			},
+			"uci": [ "ufi_tools" ]
+		}
+	}
+}

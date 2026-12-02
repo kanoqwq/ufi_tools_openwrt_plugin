@@ -1,0 +1,68 @@
+#!/bin/sh
+# Android getprop compatibility shim inside ufi-vroot
+PROP_FILE="/data/local/tmp/.ufi_props"
+
+read_model() {
+    for f in /etc/mu300/model /etc/e5/model /tmp/sysinfo/model /proc/device-tree/model; do
+        if [ -r "$f" ]; then
+            val=$(tr -d '\0\r\n' < "$f" 2>/dev/null)
+            [ -n "$val" ] && { printf '%s\n' "$val"; return 0; }
+        fi
+    done
+    printf 'OpenWrt-Unisoc\n'
+}
+
+read_primary_sim() {
+    if [ -r /sys/module/sipc_wwan/parameters/card ]; then
+        cat /sys/module/sipc_wwan/parameters/card 2>/dev/null
+        return 0
+    fi
+    v=$(uci -q get unisoc_modem.main.data_sim 2>/dev/null || true)
+    printf '%s\n' "${v:-0}"
+}
+
+if [ $# -eq 0 ]; then
+    printf '[ro.product.model]: [%s]\n' "$(read_model)"
+    printf '[ro.build.version.release]: [OpenWrt]\n'
+    printf '[persist.vendor.radio.primarysim]: [%s]\n' "$(read_primary_sim)"
+    [ -r "$PROP_FILE" ] && awk -F= 'NF>=2 { k=$1; sub(/^[^=]*=/,""); printf "[%s]: [%s]\n", k, $0 }' "$PROP_FILE"
+    exit 0
+fi
+
+key="$1"
+def="${2:-}"
+
+if [ -r "$PROP_FILE" ]; then
+    found=$(awk -F= -v k="$key" '$1==k { sub(/^[^=]*=/,""); val=$0; ok=1 } END { if (ok) print val }' "$PROP_FILE")
+    if [ -n "$found" ]; then
+        printf '%s\n' "$found"
+        exit 0
+    fi
+fi
+
+case "$key" in
+    ro.product.model|ro.product.vendor.model|ro.build.product)
+        read_model ;;
+    ro.product.manufacturer|ro.product.brand)
+        printf 'Unisoc-OpenWrt\n' ;;
+    ro.product.cpu.abi)
+        printf 'arm64-v8a\n' ;;
+    ro.build.version.release)
+        printf 'OpenWrt\n' ;;
+    ro.build.id|ro.build.display.id)
+        if [ -r /etc/openwrt_version ]; then cat /etc/openwrt_version; else uname -r; fi ;;
+    persist.vendor.radio.primarysim)
+        read_primary_sim ;;
+    sys.usb.config|persist.sys.usb.config)
+        m=$(uci -q get unisoc_modem.usb.net_mode 2>/dev/null || true)
+        printf '%s\n' "${m:-rndis}" ;;
+    ro.boot.slot_suffix)
+        if [ -r /run/mu300/linux-slot ]; then
+            printf '_%s\n' "$(tr -d '\r\n' < /run/mu300/linux-slot)"
+        else
+            printf '%s\n' "$def"
+        fi ;;
+    *)
+        [ -n "$def" ] && printf '%s\n' "$def" ;;
+esac
+exit 0

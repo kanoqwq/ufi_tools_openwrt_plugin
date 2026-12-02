@@ -1,0 +1,6 @@
+#!/bin/sh
+# Android pm compatibility stub inside ufi-vroot
+case "$1" in
+    list) exit 0 ;;
+    *) exit 0 ;;
+esac

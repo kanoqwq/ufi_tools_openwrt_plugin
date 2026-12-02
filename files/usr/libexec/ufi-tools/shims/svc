@@ -1,0 +1,24 @@
+#!/bin/sh
+# Android svc compatibility shim -> OpenWrt ubus/netifd
+case "$1" in
+    data)
+        iface=$(uci -q get unisoc_modem.main.data_interface 2>/dev/null || echo wan)
+        case "$2" in
+            enable)  exec ubus call "network.interface.${iface}" up '{}' ;;
+            disable) exec ubus call "network.interface.${iface}" down '{}' ;;
+        esac
+        ;;
+    wifi)
+        case "$2" in
+            enable)  exec /usr/libexec/unisoc-modem/hotspot on ;;
+            disable) exec /usr/libexec/unisoc-modem/hotspot off ;;
+        esac
+        ;;
+    power)
+        case "$2" in
+            reboot)   exec reboot ;;
+            shutdown) exec poweroff ;;
+        esac
+        ;;
+esac
+exit 0

@@ -1,0 +1,27 @@
+#!/usr/bin/ucode
+// UFI-TOOLS OpenWrt uhttpd CGI entry point (used automatically when uhttpd-mod-ucode is absent).
+'use strict';
+
+import { stdin, stdout } from 'fs';
+import * as router from 'ufi_tools.router';
+
+let env = getenv();
+let cl = int(env.CONTENT_LENGTH || 0);
+let remaining = cl;
+
+function cgi_recv(n) {
+	if (cl > 0 && remaining <= 0) return null;
+	let req_len = n || 65536;
+	if (cl > 0 && req_len > remaining) req_len = remaining;
+	let chunk = stdin.read(req_len);
+	if (chunk == null || chunk == '') return null;
+	if (cl > 0) remaining -= length(chunk);
+	return chunk;
+}
+
+function cgi_send(data) {
+	stdout.write(data);
+	stdout.flush();
+}
+
+router.dispatch(env, cgi_recv, cgi_send);

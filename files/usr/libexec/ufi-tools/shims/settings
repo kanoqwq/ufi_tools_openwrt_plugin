@@ -1,0 +1,17 @@
+#!/bin/sh
+# Android settings compatibility shim inside ufi-vroot
+STORE="/data/local/tmp/.ufi_settings"
+mkdir -p /data/local/tmp 2>/dev/null || true
+case "$1" in
+    get)
+        [ -r "$STORE" ] && awk -F= -v k="$2:$3" '$1==k { sub(/^[^=]*=/,""); print; exit }' "$STORE"
+        ;;
+    put)
+        touch "$STORE" 2>/dev/null || true
+        tmp="${STORE}.tmp.$$"
+        awk -F= -v k="$2:$3" '$1!=k { print }' "$STORE" > "$tmp" 2>/dev/null || true
+        printf '%s:%s=%s\n' "$2" "$3" "$4" >> "$tmp"
+        mv "$tmp" "$STORE"
+        ;;
+esac
+exit 0

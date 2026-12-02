@@ -1,0 +1,574 @@
+#!/usr/bin/ucode
+// UFI-TOOLS virtual environment & data manager (info, backup, inspect, restore, clean).
+// Invoked from LuCI via rpcd file.exec so management works even when ufi-tools service is stopped.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as cfg from 'ufi_tools.config';
+import * as plat from 'ufi_tools.platform';
+
+const BACKUP_FILE = '/tmp/ufi-tools-backup.tar.gz';
+const RESTORE_FILE = '/tmp/ufi-tools-restore.tar.gz';
+const VROOT_BIN = getenv('UFI_VROOT_BIN') || '/usr/bin/ufi-vroot';
+
+const FORBIDDEN_DIRS = {
+	'/': true, '/bin': true, '/sbin': true, '/etc': true, '/usr': true,
+	'/lib': true, '/lib64': true, '/var': true, '/run': true, '/tmp': true,
+	'/proc': true, '/sys': true, '/dev': true, '/root': true, '/opt': true,
+	'/mnt': true, '/overlay': true, '/rom': true, '/www': true, '/boot': true,
+	'/home': true, '/data': true, '/sdcard': true, '/storage': true, '/system': true
+};
+
+function out_json(obj, code) {
+	print(sprintf('%J\n', obj));
+	exit(code ?? (obj.ok ? 0 : 1));
+}
+
+function norm_dir(p) {
+	let s = trim('' + (p || ''));
+	s = replace(s, /\/+/g, '/');
+	if (length(s) > 1) s = rtrim(s, '/');
+	return s;
+}
+
+function run_cmd(cmd) {
+	let pf = fs.popen(cmd + ' 2>&1', 'r');
+	let out = pf ? (pf.read('all') || '') : '';
+	let rc = pf ? pf.close() : 1;
+	return { rc, out: trim(out) };
+}
+
+function dir_size_bytes(path) {
+	let st = fs.stat(path);
+	if (!st) return 0;
+	let r = run_cmd(`du -sk ${plat.shell_quote(path)}`);
+	if (r.rc != 0) return 0;
+	let m = match(r.out, /^([0-9]+)/);
+	return m ? (int(m[1]) * 1024) : 0;
+}
+
+function avail_bytes_for(path) {
+	let cur = norm_dir(path);
+	while (cur != '' && cur != '/' && !fs.stat(cur)) {
+		let sl = rindex(cur, '/');
+		cur = sl > 0 ? substr(cur, 0, sl) : '/';
+	}
+	if (cur == '') cur = '/';
+	let r = run_cmd(`df -k ${plat.shell_quote(cur)}`);
+	if (r.rc != 0) return 0;
+	let lines = split(r.out, '\n');
+	if (length(lines) < 2) return 0;
+	// Last non-empty line, 4th column (Available in 1K-blocks)
+	let last = trim(lines[length(lines) - 1]);
+	let cols = split(last, /[[:space:]]+/);
+	if (length(cols) >= 4 && match(cols[3], /^[0-9]+$/))
+		return int(cols[3]) * 1024;
+	return 0;
+}
+
+function is_mountpoint(path) {
+	let target = norm_dir(path);
+	let raw = fs.readfile('/proc/mounts') || '';
+	for (let ln in split(raw, '\n')) {
+		let cols = split(trim(ln), /[[:space:]]+/);
+		if (length(cols) >= 2 && norm_dir(cols[1]) == target)
+			return true;
+	}
+	return false;
+}
+
+function has_mounts_under(path) {
+	let target = norm_dir(path);
+	let pref = target + '/';
+	let raw = fs.readfile('/proc/mounts') || '';
+	for (let ln in split(raw, '\n')) {
+		let cols = split(trim(ln), /[[:space:]]+/);
+		if (length(cols) >= 2) {
+			let mp = norm_dir(cols[1]);
+			if (substr(mp, 0, length(pref)) == pref)
+				return mp;
+		}
+	}
+	return null;
+}
+
+function validate_vroot_path(vdir, require_marker) {
+	let p = norm_dir(vdir);
+	if (p == '' || substr(p, 0, 1) != '/')
+		return { safe: false, reason: '虚拟环境路径必须为绝对路径' };
+	if (index(p, '..') >= 0 || index(p, '\0') >= 0)
+		return { safe: false, reason: '虚拟环境路径包含非法字符' };
+	if (FORBIDDEN_DIRS[p])
+		return { safe: false, reason: `拒绝操作受保护的系统目录: ${p}` };
+	let parts = filter(split(p, '/'), s => s != '');
+	if (length(parts) < 2)
+		return { safe: false, reason: `虚拟环境路径层级过浅，拒绝删除: ${p}` };
+
+	if (require_marker && fs.stat(p)) {
+		let entries = fs.lsdir(p) || [];
+		let is_empty = (length(entries) == 0);
+		let has_marker = !!(
+			fs.stat(p + '/system_bin') ||
+			fs.stat(p + '/data/data/com.minikano.f50_sms') ||
+			(fs.stat(p + '/data') && fs.stat(p + '/sdcard'))
+		);
+		if (!is_empty && !has_marker)
+			return { safe: false, reason: `目录 ${p} 未检测到 UFI-TOOLS 虚拟环境特征，已中止以防误删` };
+	}
+	return { safe: true, path: p, reason: '' };
+}
+
+function get_ns_active() {
+	if (!fs.access(VROOT_BIN, 'x')) return false;
+	let r = run_cmd(`${plat.shell_quote(VROOT_BIN)} status --root ${plat.shell_quote(cfg.vroot_dir())} --ns ${plat.shell_quote(cfg.vroot_ns())}`);
+	if (r.rc != 0) return false;
+	try {
+		let j = json(r.out);
+		return !!j?.active;
+	} catch (e) {
+		return false;
+	}
+}
+
+function stop_service_and_teardown() {
+	if (fs.access('/etc/init.d/ufi-tools', 'x'))
+		system('/etc/init.d/ufi-tools stop >/dev/null 2>&1');
+	if (fs.access(VROOT_BIN, 'x'))
+		system(`${plat.shell_quote(VROOT_BIN)} teardown --ns ${plat.shell_quote(cfg.vroot_ns())} >/dev/null 2>&1`);
+	// Wait briefly for processes to exit
+	system('sleep 1');
+}
+
+function start_service() {
+	if (fs.access('/etc/init.d/ufi-tools', 'x'))
+		return system('/etc/init.d/ufi-tools start >/dev/null 2>&1') == 0;
+	return true;
+}
+
+function cmd_info() {
+	let vdir = norm_dir(cfg.vroot_dir());
+	let ddir = norm_dir(cfg.data_dir());
+	let v_exists = !!fs.stat(vdir);
+	let d_exists = !!fs.stat(ddir);
+	let check = validate_vroot_path(vdir, true);
+	let svc = plat.ubus_call('service', 'list', { name: 'ufi-tools' });
+	let insts = svc?.['ufi-tools']?.instances || {};
+	let running = !!(insts.httpd?.running || insts.daemon?.running);
+
+	out_json({
+		ok: true,
+		vroot_dir: vdir,
+		vroot_exists: v_exists,
+		vroot_bytes: v_exists ? dir_size_bytes(vdir) : 0,
+		vroot_avail_bytes: avail_bytes_for(vdir),
+		vroot_safe_to_clean: check.safe,
+		vroot_unsafe_reason: check.reason,
+		data_dir: ddir,
+		data_exists: d_exists,
+		data_bytes: d_exists ? dir_size_bytes(ddir) : 0,
+		ns_active: get_ns_active(),
+		service_running: running
+	});
+}
+
+function unmount_bind_list(mounts) {
+	let all_ok = true;
+	for (let mp in mounts) {
+		if (!is_mountpoint(mp)) {
+			fs.rmdir(mp);
+			continue;
+		}
+		let r = run_cmd(`umount ${plat.shell_quote(mp)}`);
+		if (r.rc != 0)
+			r = run_cmd(`umount -l ${plat.shell_quote(mp)}`);
+		if (is_mountpoint(mp)) {
+			all_ok = false;
+		} else {
+			fs.rmdir(mp);
+		}
+	}
+	return all_ok;
+}
+
+function cmd_backup(scope) {
+	let include_config = (scope != 'vroot');
+	let vdir = norm_dir(cfg.vroot_dir());
+	let ddir = norm_dir(cfg.data_dir());
+	let v_exists = !!fs.stat(vdir);
+	let d_exists = include_config && !!fs.stat(ddir);
+
+	if (!v_exists && !d_exists)
+		out_json({ ok: false, error: '当前没有可备份的虚拟环境或配置数据' });
+
+	let stage = `/tmp/ufi-tools-bkstage.${time()}.${int(clock(true)[1])}`;
+	fs.mkdir(stage, 0o700);
+	let bound_mounts = [];
+	let items = ['manifest.json'];
+	let has_vroot = false;
+	let has_config = false;
+	let has_uci = false;
+
+	let err = null;
+	try {
+		if (v_exists) {
+			let vroot_subdirs = [];
+			for (let sub in ['data', 'sdcard', 'cache']) {
+				let src = vdir + '/' + sub;
+				if (fs.stat(src) && fs.stat(src).type == 'directory')
+					push(vroot_subdirs, sub);
+			}
+			if (length(vroot_subdirs) > 0) {
+				fs.mkdir(stage + '/vroot', 0o755);
+				for (let sub in vroot_subdirs) {
+					let src = vdir + '/' + sub;
+					let dst = stage + '/vroot/' + sub;
+					fs.mkdir(dst, 0o755);
+					// Prefer zero-copy bind mount; fall back to cp -a if mount --bind is unavailable
+					let mr = run_cmd(`mount --bind ${plat.shell_quote(src)} ${plat.shell_quote(dst)}`);
+					if (mr.rc == 0) {
+						push(bound_mounts, dst);
+					} else {
+						let cr = run_cmd(`cp -a ${plat.shell_quote(src)}/. ${plat.shell_quote(dst)}/`);
+						if (cr.rc != 0) die('复制虚拟环境目录失败: ' + cr.out);
+					}
+				}
+				push(items, 'vroot');
+				has_vroot = true;
+			}
+		}
+
+		if (include_config && d_exists) {
+			fs.mkdir(stage + '/etc_ufi_tools', 0o700);
+			let cr = run_cmd(`cp -a ${plat.shell_quote(ddir)}/. ${plat.shell_quote(stage + '/etc_ufi_tools')}/`);
+			if (cr.rc != 0) die('复制配置目录失败: ' + cr.out);
+			push(items, 'etc_ufi_tools');
+			has_config = true;
+		}
+
+		if (include_config && fs.stat('/etc/config/ufi_tools')) {
+			let cr = run_cmd(`cp -a /etc/config/ufi_tools ${plat.shell_quote(stage + '/uci_ufi_tools')}`);
+			if (cr.rc == 0) {
+				push(items, 'uci_ufi_tools');
+				has_uci = true;
+			}
+		}
+
+		if (!has_vroot && !has_config)
+			die('虚拟环境与配置目录均为空，无需备份');
+
+		let lt = localtime(time());
+		let ts_iso = sprintf('%04d-%02d-%02d %02d:%02d:%02d', lt.year, lt.mon, lt.mday, lt.hour, lt.min, lt.sec);
+		let ts_fn = sprintf('%04d%02d%02d-%02d%02d%02d', lt.year, lt.mon, lt.mday, lt.hour, lt.min, lt.sec);
+
+		let manifest = {
+			format: 'ufi-tools-backup-v1',
+			scope: include_config ? 'full' : 'vroot',
+			created_at: ts_iso,
+			app_ver: cfg.APP_VER,
+			model: plat.detect_model(),
+			vroot_dir: vdir,
+			has_vroot,
+			has_config,
+			has_uci
+		};
+		fs.writefile(stage + '/manifest.json', sprintf('%J\n', manifest));
+
+		let tmp_out = BACKUP_FILE + '.tmp';
+		fs.unlink(tmp_out);
+		let quoted_items = join(' ', map(items, x => plat.shell_quote(x)));
+		let tr = run_cmd(`tar -czf ${plat.shell_quote(tmp_out)} -C ${plat.shell_quote(stage)} ${quoted_items}`);
+		if (tr.rc != 0)
+			die('打包 tar.gz 失败: ' + tr.out);
+
+		if (!fs.rename(tmp_out, BACKUP_FILE))
+			die('写入备份文件失败');
+		fs.chmod(BACKUP_FILE, 0o600);
+
+		let st = fs.stat(BACKUP_FILE);
+		let fname = `ufi-tools-${include_config ? 'backup' : 'vroot'}-${ts_fn}.tar.gz`;
+		// Cleanup staging safely before returning
+		let um_ok = unmount_bind_list(bound_mounts);
+		bound_mounts = [];
+		if (um_ok) run_cmd(`rm -rf ${plat.shell_quote(stage)}`);
+
+		out_json({
+			ok: true,
+			path: BACKUP_FILE,
+			filename: fname,
+			size: st ? st.size : 0,
+			scope: manifest.scope,
+			manifest
+		});
+	} catch (e) {
+		err = '' + e;
+	}
+
+	let um_ok = unmount_bind_list(bound_mounts);
+	if (um_ok) run_cmd(`rm -rf ${plat.shell_quote(stage)}`);
+	fs.unlink(BACKUP_FILE + '.tmp');
+	out_json({ ok: false, error: err || '备份失败' });
+}
+
+function inspect_archive(archive_path) {
+	let p = trim('' + (archive_path || ''));
+	if (p == '' || !fs.stat(p))
+		return { ok: false, error: '备份文件不存在' };
+	let st = fs.stat(p);
+	if (st.type != 'file' || st.size <= 0)
+		return { ok: false, error: '备份文件为空或格式无效' };
+
+	let r = run_cmd(`tar -tzf ${plat.shell_quote(p)}`);
+	if (r.rc != 0)
+		return { ok: false, error: '无法解析 .tar.gz 压缩包: ' + r.out };
+
+	let entries = [];
+	let has_manifest = false;
+	let has_vroot = false;
+	let has_config = false;
+	let has_uci = false;
+
+	for (let raw_ln in split(r.out, '\n')) {
+		let ln = trim(raw_ln);
+		if (ln == '' || ln == '.' || ln == './') continue;
+		if (substr(ln, 0, 2) == './') ln = substr(ln, 2);
+		if (ln == '') continue;
+
+		if (substr(ln, 0, 1) == '/')
+			return { ok: false, error: `备份包包含非法绝对路径: ${ln}` };
+		for (let seg in split(ln, '/')) {
+			if (seg == '..')
+				return { ok: false, error: `备份包包含非法路径穿越: ${ln}` };
+		}
+
+		let top = split(ln, '/')[0];
+		if (!(top in ['manifest.json', 'vroot', 'etc_ufi_tools', 'uci_ufi_tools']))
+			return { ok: false, error: `备份包包含未授权的顶层条目: ${top}` };
+
+		if (ln == 'manifest.json') has_manifest = true;
+		if (top == 'vroot') has_vroot = true;
+		if (top == 'etc_ufi_tools') has_config = true;
+		if (ln == 'uci_ufi_tools') has_uci = true;
+		push(entries, ln);
+	}
+
+	if (!has_manifest)
+		return { ok: false, error: '不是有效的 UFI-TOOLS 备份包（缺少 manifest.json）' };
+	if (!has_vroot && !has_config)
+		return { ok: false, error: '备份包中不包含任何虚拟环境或配置数据' };
+
+	// Validate symlinks in verbose listing to block symlink escape attacks
+	let vr = run_cmd(`tar -tvzf ${plat.shell_quote(p)}`);
+	if (vr.rc == 0) {
+		for (let ln in split(vr.out, '\n')) {
+			if (substr(ln, 0, 1) != 'l') continue;
+			let arrow = index(ln, ' -> ');
+			if (arrow < 0) continue;
+			let target = trim(substr(ln, arrow + 4));
+			if (substr(target, 0, 1) == '/') {
+				// Allow only standard vroot internal symlinks
+				let allowed = (
+					target == '/data/data/com.minikano.f50_sms' ||
+					substr(target, 0, 6) == '/data/' ||
+					substr(target, 0, 8) == '/sdcard/' ||
+					substr(target, 0, 15) == '/etc/ufi-tools/' ||
+					substr(target, 0, 12) == '/system/bin/'
+				);
+				if (!allowed)
+					return { ok: false, error: `备份包包含不安全的绝对符号链接: ${target}` };
+			} else if (index(target, '../..') >= 0 && index(target, '/etc/') >= 0) {
+				return { ok: false, error: `备份包包含不安全的相对符号链接: ${target}` };
+			}
+		}
+	}
+
+	// Read manifest.json without extracting full archive
+	let mr = run_cmd(`tar -xzOf ${plat.shell_quote(p)} manifest.json`);
+	if (mr.rc != 0)
+		mr = run_cmd(`tar -xzOf ${plat.shell_quote(p)} ./manifest.json`);
+	let manifest = null;
+	if (mr.rc == 0) {
+		try { manifest = json(mr.out); } catch (e) {}
+	}
+	if (!manifest || manifest.format != 'ufi-tools-backup-v1')
+		return { ok: false, error: '备份清单 manifest.json 格式不匹配' };
+
+	let preview = length(entries) > 60 ? slice(entries, 0, 60) : entries;
+	return {
+		ok: true,
+		archive_size: st.size,
+		manifest,
+		file_count: length(entries),
+		has_vroot,
+		has_config,
+		has_uci,
+		preview
+	};
+}
+
+function cmd_inspect(archive_path) {
+	out_json(inspect_archive(archive_path || RESTORE_FILE));
+}
+
+function cmd_restore(archive_path) {
+	let p = archive_path || RESTORE_FILE;
+	let info = inspect_archive(p);
+	if (!info.ok) out_json(info);
+
+	let vdir = norm_dir(cfg.vroot_dir());
+	let ddir = norm_dir(cfg.data_dir());
+	if (info.has_vroot) {
+		let chk = validate_vroot_path(vdir, false);
+		if (!chk.safe) out_json({ ok: false, error: chk.reason });
+	}
+
+	let stage = `/tmp/ufi-tools-rststage.${time()}.${int(clock(true)[1])}`;
+	fs.mkdir(stage, 0o700);
+
+	let err = null;
+	let stopped = false;
+	try {
+		let xr = run_cmd(`tar -xzf ${plat.shell_quote(p)} -C ${plat.shell_quote(stage)}`);
+		if (xr.rc != 0) die('解压备份包失败: ' + xr.out);
+
+		stop_service_and_teardown();
+		stopped = true;
+
+		let sub_mp = has_mounts_under(vdir);
+		if (info.has_vroot && sub_mp)
+			die(`虚拟环境目录仍有未卸载的挂载点: ${sub_mp}`);
+
+		let restored_vroot = false;
+		let restored_config = false;
+		let restored_uci = false;
+
+		if (info.has_vroot && fs.stat(stage + '/vroot')) {
+			run_cmd(`mkdir -p ${plat.shell_quote(vdir)}`);
+			for (let sub in ['data', 'sdcard', 'cache']) {
+				let src = stage + '/vroot/' + sub;
+				let dst = vdir + '/' + sub;
+				if (fs.stat(src)) {
+					run_cmd(`rm -rf ${plat.shell_quote(dst)}`);
+					let mr = run_cmd(`mv ${plat.shell_quote(src)} ${plat.shell_quote(dst)}`);
+					if (mr.rc != 0) {
+						let cr = run_cmd(`cp -a ${plat.shell_quote(src)} ${plat.shell_quote(dst)}`);
+						if (cr.rc != 0) die(`恢复虚拟环境 ${sub} 失败: ` + cr.out);
+					}
+				}
+			}
+			restored_vroot = true;
+		}
+
+		if (info.has_config && fs.stat(stage + '/etc_ufi_tools')) {
+			run_cmd(`mkdir -p ${plat.shell_quote(ddir)}`);
+			run_cmd(`rm -rf ${plat.shell_quote(ddir)}/*`);
+			let cr = run_cmd(`cp -a ${plat.shell_quote(stage + '/etc_ufi_tools')}/. ${plat.shell_quote(ddir)}/`);
+			if (cr.rc != 0) die('恢复配置目录失败: ' + cr.out);
+			fs.chmod(ddir, 0o700);
+			restored_config = true;
+		}
+
+		if (info.has_uci && fs.stat(stage + '/uci_ufi_tools')) {
+			let cr = run_cmd(`cp -a ${plat.shell_quote(stage + '/uci_ufi_tools')} /etc/config/ufi_tools`);
+			if (cr.rc == 0) {
+				fs.chmod('/etc/config/ufi_tools', 0o600);
+				// Preserve current host's vroot_dir so restored vroot matches UCI
+				try {
+					let c = cursor();
+					c.set('ufi_tools', 'main', 'vroot_dir', vdir);
+					c.commit('ufi_tools');
+				} catch (e) {}
+				restored_uci = true;
+			}
+		}
+
+		run_cmd(`rm -rf ${plat.shell_quote(stage)}`);
+		if (p == RESTORE_FILE) fs.unlink(RESTORE_FILE);
+
+		let started = start_service();
+		out_json({
+			ok: true,
+			restored_vroot,
+			restored_config,
+			restored_uci,
+			restarted: started
+		});
+	} catch (e) {
+		err = '' + e;
+	}
+
+	run_cmd(`rm -rf ${plat.shell_quote(stage)}`);
+	if (stopped) start_service();
+	out_json({ ok: false, error: err || '恢复失败' });
+}
+
+function remove_vroot_dir(vdir) {
+	let chk = validate_vroot_path(vdir, true);
+	if (!chk.safe)
+		return { ok: false, error: chk.reason };
+
+	let freed = fs.stat(vdir) ? dir_size_bytes(vdir) : 0;
+	stop_service_and_teardown();
+
+	let sub_mp = has_mounts_under(vdir);
+	if (sub_mp)
+		return { ok: false, error: `虚拟环境目录仍有活动挂载点，无法删除: ${sub_mp}` };
+
+	if (fs.stat(vdir)) {
+		if (is_mountpoint(vdir)) {
+			// vroot_dir itself is a dedicated mountpoint: clear contents only
+			let r = run_cmd(`find ${plat.shell_quote(vdir)} -mindepth 1 -maxdepth 1 -exec rm -rf {} +`);
+			if (r.rc != 0) return { ok: false, error: '清空挂载目录内容失败: ' + r.out };
+		} else {
+			let r = run_cmd(`rm -rf ${plat.shell_quote(vdir)}`);
+			if (r.rc != 0) return { ok: false, error: '删除虚拟环境目录失败: ' + r.out };
+			// Remove empty default parent /opt/ufi-tools cleanly
+			if (vdir == '/opt/ufi-tools/vroot')
+				fs.rmdir('/opt/ufi-tools');
+		}
+	}
+	fs.unlink(cfg.vroot_ns());
+	fs.unlink(BACKUP_FILE);
+	return { ok: true, vroot_dir: vdir, freed_bytes: freed };
+}
+
+function cmd_clean_vroot() {
+	let vdir = norm_dir(cfg.vroot_dir());
+	let res = remove_vroot_dir(vdir);
+	out_json(res);
+}
+
+function cmd_clean_all() {
+	let vdir = norm_dir(cfg.vroot_dir());
+	let ddir = norm_dir(cfg.data_dir());
+	let d_freed = fs.stat(ddir) ? dir_size_bytes(ddir) : 0;
+	let res = remove_vroot_dir(vdir);
+	if (!res.ok) out_json(res);
+
+	if (fs.stat(ddir))
+		run_cmd(`rm -rf ${plat.shell_quote(ddir)}/*`);
+	try {
+		let c = cursor();
+		c.delete('ufi_tools', 'main', 'token_hash');
+		c.delete('ufi_tools', 'main', 'is_weak_token');
+		c.commit('ufi_tools');
+	} catch (e) {}
+
+	let started = start_service();
+	out_json({
+		ok: true,
+		vroot_dir: vdir,
+		freed_bytes: (res.freed_bytes || 0) + d_freed,
+		restarted: started
+	});
+}
+
+let action = ARGV[0] || 'info';
+if (action == 'info') cmd_info();
+else if (action == 'backup') cmd_backup('full');
+else if (action == 'backup-vroot') cmd_backup('vroot');
+else if (action == 'inspect') cmd_inspect(ARGV[1]);
+else if (action == 'restore') cmd_restore(ARGV[1]);
+else if (action == 'clean-vroot') cmd_clean_vroot();
+else if (action == 'clean-all') cmd_clean_all();
+else out_json({ ok: false, error: '未知操作: ' + action }, 2);
