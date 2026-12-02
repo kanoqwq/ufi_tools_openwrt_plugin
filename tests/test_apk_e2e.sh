@@ -336,9 +336,10 @@ esac
 MOCKSIM
 chmod +x /usr/libexec/unisoc-modem/data-sim
 rm -f /tmp/mock_sim_calls.log
-uci set unisoc_modem.main=unisoc_modem 2>/dev/null || true
-uci set unisoc_modem.main.sim_slots=2 2>/dev/null || true
-uci commit unisoc_modem 2>/dev/null || true
+[ -f /etc/config/unisoc_modem ] || touch /etc/config/unisoc_modem
+uci set unisoc_modem.main=unisoc_modem
+uci set unisoc_modem.main.sim_slots=2
+uci commit unisoc_modem
 
 set -- $(sign_headers GET /api/sim_info)
 SIM_INF=$(curl -fsS -H "kano-t: $1" -H "kano-sign: $2" -H "Authorization: $3" http://127.0.0.1:2333/api/sim_info)

@@ -10,6 +10,64 @@ var VROOT_MGR = '/usr/libexec/ufi-tools/vroot-mgr';
 var BACKUP_PATH = '/tmp/ufi-tools-backup.tar.gz';
 var RESTORE_PATH = '/tmp/ufi-tools-restore.tar.gz';
 
+var SCOPED_CSS = [
+	'.ufi-luci-root { container-type: inline-size; min-width: 0; max-width: 100%; }',
+	'.ufi-luci-root, .ufi-luci-root * { box-sizing: border-box; }',
+	'.ufi-luci-root .cbi-value-field { min-width: 0; }',
+	'.ufi-luci-root .ufi-status-pills { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }',
+	'.ufi-luci-root .ufi-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; line-height: 1.45; border: 1px solid rgba(127,127,127,.28); background: rgba(127,127,127,.08); max-width: 100%; overflow-wrap: anywhere; }',
+	'.ufi-luci-root .ufi-pill-ok { border-color: rgba(22,163,74,.45); background: rgba(22,163,74,.14); color: #15803d; font-weight: 600; }',
+	'.ufi-luci-root .ufi-pill-err { border-color: rgba(220,38,38,.45); background: rgba(220,38,38,.14); color: #b91c1c; font-weight: 600; }',
+	'.ufi-luci-root .ufi-pill-muted { color: #6b7280; }',
+	'.ufi-luci-root .ufi-pill code { font-size: 12px; padding: 0 3px; background: transparent; word-break: break-all; }',
+	'@media (prefers-color-scheme: dark) {',
+	'  .ufi-luci-root .ufi-pill-ok { color: #4ade80; }',
+	'  .ufi-luci-root .ufi-pill-err { color: #f87171; }',
+	'  .ufi-luci-root .ufi-pill-muted { color: #9ca3af; }',
+	'}',
+	'.ufi-luci-root .ufi-btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }',
+	'.ufi-luci-root .ufi-btn-row .btn, .ufi-luci-root .ufi-btn-row a.btn { margin: 0 !important; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }',
+	'.ufi-luci-root .ufi-url-hint { font-size: 12px; opacity: .75; overflow-wrap: anywhere; word-break: break-all; margin-top: 6px; }',
+	'.ufi-luci-root .ufi-pwd-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }',
+	'.ufi-luci-root .ufi-pwd-input { flex: 1 1 200px; min-width: 0; max-width: 280px; width: 100%; min-height: 36px; margin: 0 !important; }',
+	'.ufi-luci-root .ufi-pwd-row .btn { margin: 0 !important; min-height: 36px; flex: 0 0 auto; }',
+	'.ufi-luci-root .ufi-storage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }',
+	'.ufi-luci-root .ufi-storage-card { padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(127,127,127,.26); background: rgba(127,127,127,.06); min-width: 0; }',
+	'.ufi-luci-root .ufi-storage-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }',
+	'.ufi-luci-root .ufi-storage-title { font-weight: 600; font-size: 13px; }',
+	'.ufi-luci-root .ufi-storage-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; opacity: .82; word-break: break-all; margin-bottom: 6px; }',
+	'.ufi-luci-root .ufi-storage-meta { font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }',
+	'.ufi-luci-root .ufi-warn-note { color: #d97706; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }',
+	'.ufi-luci-root .ufi-err-note { color: #dc2626; font-size: 12.5px; line-height: 1.5; width: 100%; overflow-wrap: anywhere; }',
+	'.ufi-modal-body p, .ufi-modal-body li { overflow-wrap: anywhere; word-break: break-word; line-height: 1.55; }',
+	'.ufi-modal-body ul { padding-left: 18px; margin: 8px 0; }',
+	'.ufi-modal-pre { max-height: 200px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-all; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(127,127,127,.25); background: rgba(127,127,127,.08); }',
+	'.ufi-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }',
+	'.ufi-modal-actions .btn { margin: 0 !important; min-height: 38px; }',
+	'@container (max-width: 640px) {',
+	'  .ufi-luci-root .ufi-storage-grid { grid-template-columns: minmax(0, 1fr); }',
+	'  .ufi-luci-root .cbi-value { display: flex !important; flex-direction: column; align-items: stretch; gap: 6px; }',
+	'  .ufi-luci-root .cbi-value-title { width: 100% !important; max-width: 100% !important; text-align: left !important; float: none !important; padding: 0 !important; margin: 0 !important; }',
+	'  .ufi-luci-root .cbi-value-field { width: 100% !important; max-width: 100% !important; margin-left: 0 !important; padding: 0 !important; }',
+	'  .ufi-luci-root .cbi-value-field input[type="text"], .ufi-luci-root .cbi-value-field input[type="password"], .ufi-luci-root .cbi-value-field select { width: 100% !important; max-width: 100% !important; min-height: 40px; font-size: 16px; }',
+	'  .ufi-luci-root .ufi-pwd-input { max-width: none; flex: 1 1 100%; min-height: 40px; font-size: 16px; }',
+	'  .ufi-luci-root .ufi-pwd-row .btn { width: 100%; min-height: 40px; }',
+	'  .ufi-luci-root .ufi-btn-row .btn, .ufi-luci-root .ufi-btn-row a.btn { flex: 1 1 calc(50% - 4px); min-height: 40px; padding: 8px 10px; }',
+	'  .ufi-luci-root .ufi-btn-row .ufi-btn-primary { flex: 1 1 100%; }',
+	'}',
+	'@container (max-width: 400px) {',
+	'  .ufi-luci-root .ufi-btn-row .btn, .ufi-luci-root .ufi-btn-row a.btn { flex: 1 1 100%; }',
+	'}',
+	'@media (max-width: 640px) {',
+	'  .ufi-luci-root .ufi-storage-grid { grid-template-columns: minmax(0, 1fr); }',
+	'  .ufi-luci-root .ufi-pwd-input { max-width: none; flex: 1 1 100%; min-height: 40px; font-size: 16px; }',
+	'  .ufi-luci-root .ufi-pwd-row .btn { width: 100%; min-height: 40px; }',
+	'  .ufi-luci-root .ufi-btn-row .btn, .ufi-luci-root .ufi-btn-row a.btn { flex: 1 1 100%; min-height: 40px; }',
+	'  .ufi-modal-actions { flex-direction: column-reverse; }',
+	'  .ufi-modal-actions .btn { width: 100%; min-height: 42px; }',
+	'}'
+].join('\n');
+
 var callStatus = rpc.declare({
 	object: 'ufi.tools',
 	method: 'status',
@@ -206,44 +264,45 @@ return view.extend({
 				previewLines += '\n…（共 ' + info.file_count + ' 个条目）';
 
 			ui.showModal('确认恢复备份', [
-				E('p', '备份包校验通过，确认恢复后将自动停止 UFI-TOOLS 服务、覆盖对应目录内容并重新启动服务：'),
-				E('ul', {}, [
-					E('li', {}, '备份时间：' + (mf.created_at || '未知')),
-					E('li', {}, '备份内容：' + (scopes.join(' + ') || '未知')),
-					E('li', {}, '压缩包大小：' + formatBytes(info.archive_size) + '（共 ' + info.file_count + ' 项）'),
-					mf.model ? E('li', {}, '来源机型：' + mf.model + (mf.app_ver ? ' (' + mf.app_ver + ')' : '')) : ''
-				]),
-				E('pre', { 'style': 'max-height:200px;overflow:auto;font-size:12px;' }, previewLines),
-				E('div', { 'class': 'right' }, [
-					E('button', {
-						'type': 'button',
-						'class': 'btn',
-						'click': function() {
-							fs.remove(RESTORE_PATH).catch(function() {}).finally(function() {
-								ui.hideModal();
-							});
-						}
-					}, '取消'),
-					' ',
-					E('button', {
-						'type': 'button',
-						'class': 'btn cbi-button-action important',
-						'click': function(cev) {
-							var cbtn = cev.currentTarget;
-							cbtn.disabled = true;
-							cbtn.textContent = '正在恢复…';
-							execVrootMgr([ 'restore', RESTORE_PATH ]).then(function() {
-								ui.hideModal();
-								ui.addNotification(null, E('p', '备份已成功恢复并重启 UFI-TOOLS 服务，正在刷新页面…'), 'info');
-								window.setTimeout(function() {
-									window.location.reload();
-								}, 1800);
-							}).catch(function(err) {
-								ui.hideModal();
-								ui.addNotification(null, E('p', '恢复备份失败: ' + formatErr(err)), 'danger');
-							});
-						}
-					}, '确认恢复')
+				E('div', { 'class': 'ufi-modal-body' }, [
+					E('p', '备份包校验通过，确认恢复后将自动停止 UFI-TOOLS 服务、覆盖对应目录内容并重新启动服务：'),
+					E('ul', {}, [
+						E('li', {}, '备份时间：' + (mf.created_at || '未知')),
+						E('li', {}, '备份内容：' + (scopes.join(' + ') || '未知')),
+						E('li', {}, '压缩包大小：' + formatBytes(info.archive_size) + '（共 ' + info.file_count + ' 项）'),
+						mf.model ? E('li', {}, '来源机型：' + mf.model + (mf.app_ver ? ' (' + mf.app_ver + ')' : '')) : ''
+					]),
+					E('pre', { 'class': 'ufi-modal-pre' }, previewLines),
+					E('div', { 'class': 'ufi-modal-actions' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'btn',
+							'click': function() {
+								fs.remove(RESTORE_PATH).catch(function() {}).finally(function() {
+									ui.hideModal();
+								});
+							}
+						}, '取消'),
+						E('button', {
+							'type': 'button',
+							'class': 'btn cbi-button-action important',
+							'click': function(cev) {
+								var cbtn = cev.currentTarget;
+								cbtn.disabled = true;
+								cbtn.textContent = '正在恢复…';
+								execVrootMgr([ 'restore', RESTORE_PATH ]).then(function() {
+									ui.hideModal();
+									ui.addNotification(null, E('p', '备份已成功恢复并重启 UFI-TOOLS 服务，正在刷新页面…'), 'info');
+									window.setTimeout(function() {
+										window.location.reload();
+									}, 1800);
+								}).catch(function(err) {
+									ui.hideModal();
+									ui.addNotification(null, E('p', '恢复备份失败: ' + formatErr(err)), 'danger');
+								});
+							}
+						}, '确认恢复')
+					])
 				])
 			]);
 		}).catch(function(err) {
@@ -265,38 +324,39 @@ return view.extend({
 			: '此操作将停止 UFI-TOOLS 服务、卸载虚拟挂载命名空间，并永久删除宿主机上的虚拟环境目录 (' + vdir + '，包含已安装的 OpenList/EasyTier 与 /sdcard 文件) 以释放空间。保留 /etc/ufi-tools 配置；如需继续使用，随时点击上方「重启服务」即可自动创建干净虚拟环境，或直接卸载插件做到零残留。';
 
 		ui.showModal(title, [
-			E('p', { 'style': 'color:#b91c1c;font-weight:bold;' }, '警告：删除后无法撤销，建议先点击「打包完整备份」下载到本地。'),
-			E('p', {}, desc),
-			E('div', { 'class': 'right' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'btn',
-					'click': ui.hideModal
-				}, '取消'),
-				' ',
-				E('button', {
-					'type': 'button',
-					'class': 'btn cbi-button-negative important',
-					'click': function(cev) {
-						var cbtn = cev.currentTarget;
-						cbtn.disabled = true;
-						cbtn.textContent = '正在清理…';
-						execVrootMgr([ isAll ? 'clean-all' : 'clean-vroot' ]).then(function(res) {
-							ui.hideModal();
-							var freed = formatBytes(res.freed_bytes || 0);
-							var msg = isAll
-								? '已清空全部数据并恢复出厂默认（释放约 ' + freed + '），正在刷新页面…'
-								: '虚拟环境目录已清理完成（释放约 ' + freed + '），服务已停止。正在刷新页面…';
-							ui.addNotification(null, E('p', msg), 'info');
-							window.setTimeout(function() {
-								window.location.reload();
-							}, 1800);
-						}).catch(function(err) {
-							ui.hideModal();
-							ui.addNotification(null, E('p', '清理失败: ' + formatErr(err)), 'danger');
-						});
-					}
-				}, isAll ? '确认重置' : '确认删除虚拟环境')
+			E('div', { 'class': 'ufi-modal-body' }, [
+				E('p', { 'style': 'color:#dc2626;font-weight:bold;' }, '警告：删除后无法撤销，建议先点击「打包完整备份」下载到本地。'),
+				E('p', {}, desc),
+				E('div', { 'class': 'ufi-modal-actions' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'btn',
+						'click': ui.hideModal
+					}, '取消'),
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button-negative important',
+						'click': function(cev) {
+							var cbtn = cev.currentTarget;
+							cbtn.disabled = true;
+							cbtn.textContent = '正在清理…';
+							execVrootMgr([ isAll ? 'clean-all' : 'clean-vroot' ]).then(function(res) {
+								ui.hideModal();
+								var freed = formatBytes(res.freed_bytes || 0);
+								var msg = isAll
+									? '已清空全部数据并恢复出厂默认（释放约 ' + freed + '），正在刷新页面…'
+									: '虚拟环境目录已清理完成（释放约 ' + freed + '），服务已停止。正在刷新页面…';
+								ui.addNotification(null, E('p', msg), 'info');
+								window.setTimeout(function() {
+									window.location.reload();
+								}, 1800);
+							}).catch(function(err) {
+								ui.hideModal();
+								ui.addNotification(null, E('p', '清理失败: ' + formatErr(err)), 'danger');
+							});
+						}
+					}, isAll ? '确认重置' : '确认删除虚拟环境')
+				])
 			])
 		]);
 	},
@@ -319,36 +379,39 @@ return view.extend({
 		sInfo.anonymous = true;
 
 		var oStatus = sInfo.option(form.DummyValue, '_status', '服务状态');
-		oStatus.rawhtml = true;
-		oStatus.cfgvalue = function() {
+		oStatus.renderWidget = function() {
+			var pills = [];
 			if (isRunning) {
-				var parts = ['<span style="color:#16a34a;font-weight:bold">运行中</span>'];
+				pills.push(E('span', { 'class': 'ufi-pill ufi-pill-ok' }, '● 运行中'));
 				if (status.firmware_family)
-					parts.push('适配固件: <code>' + status.firmware_family + '</code>');
+					pills.push(E('span', { 'class': 'ufi-pill' }, [ '固件: ', E('code', {}, status.firmware_family) ]));
 				if (status.model)
-					parts.push('机型: <code>' + status.model + '</code>');
+					pills.push(E('span', { 'class': 'ufi-pill' }, [ '机型: ', E('code', {}, status.model) ]));
 				if (status.app_ver)
-					parts.push('版本: <code>' + status.app_ver + '</code>');
+					pills.push(E('span', { 'class': 'ufi-pill' }, [ '版本: ', E('code', {}, status.app_ver) ]));
 				if (!status.running)
-					parts.push('实例: <code>httpd=' + (httpdRunning ? 'up' : 'down') + ', daemon=' + (daemonRunning ? 'up' : 'down') + '</code>');
-				return parts.join(' &nbsp;|&nbsp; ');
+					pills.push(E('span', { 'class': 'ufi-pill' }, [
+						'实例: ',
+						E('code', {}, 'httpd=' + (httpdRunning ? 'up' : 'down') + ', daemon=' + (daemonRunning ? 'up' : 'down'))
+					]));
+			} else {
+				pills.push(E('span', { 'class': 'ufi-pill ufi-pill-err' }, '● 未运行'));
 			}
-			return '<span style="color:#dc2626;font-weight:bold">未运行</span>';
+			return E('div', { 'class': 'ufi-status-pills' }, pills);
 		};
 
 		var oCtrl = sInfo.option(form.DummyValue, '_open', '控制操作');
 		oCtrl.renderWidget = function() {
 			var openBtn = E('a', {
-				'class': 'btn cbi-button cbi-button-apply',
+				'class': 'btn cbi-button cbi-button-apply ufi-btn-primary',
 				'target': '_blank',
 				'rel': 'noopener',
 				'href': url
-			}, '打开 UFI-TOOLS (' + url + ')');
+			}, '打开 UFI-TOOLS');
 
 			var restartBtn = E('button', {
 				'type': 'button',
 				'class': 'btn cbi-button cbi-button-action',
-				'style': 'margin-left: 8px;',
 				'click': function(ev) {
 					var btn = ev.currentTarget;
 					btn.disabled = true;
@@ -372,9 +435,9 @@ return view.extend({
 				}
 			}, '重启服务');
 
-			return E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [
-				openBtn,
-				restartBtn
+			return E('div', { 'style': 'width:100%;' }, [
+				E('div', { 'class': 'ufi-btn-row' }, [ openBtn, restartBtn ]),
+				E('div', { 'class': 'ufi-url-hint' }, '访问地址：' + url)
 			]);
 		};
 
@@ -408,15 +471,13 @@ return view.extend({
 		oPwd.renderWidget = function() {
 			var pwdInput = E('input', {
 				'type': 'password',
-				'class': 'cbi-input-password',
+				'class': 'cbi-input-password ufi-pwd-input',
 				'placeholder': '输入新口令（4~128位）',
-				'autocomplete': 'new-password',
-				'style': 'max-width: 240px;'
+				'autocomplete': 'new-password'
 			});
 			var savePwdBtn = E('button', {
 				'type': 'button',
 				'class': 'btn cbi-button cbi-button-save',
-				'style': 'margin-left: 8px;',
 				'click': function(ev) {
 					var val = (pwdInput.value || '').trim();
 					if (!val || val.length < 4 || val.length > 128) {
@@ -456,7 +517,7 @@ return view.extend({
 				}
 			}, '设置口令');
 
-			return E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [
+			return E('div', { 'class': 'ufi-pwd-row' }, [
 				pwdInput,
 				savePwdBtn
 			]);
@@ -479,25 +540,43 @@ return view.extend({
 		sMgr.anonymous = true;
 
 		var oStorage = sMgr.option(form.DummyValue, '_vroot_storage', '存储占用');
-		oStorage.rawhtml = true;
-		oStorage.cfgvalue = function() {
+		oStorage.renderWidget = function() {
 			if (vInfo._err) {
-				return '<span style="color:#d97706">' + vInfo._err + '</span>';
+				return E('div', { 'class': 'ufi-warn-note' }, vInfo._err);
 			}
 			var vdir = vInfo.vroot_dir || uci.get('ufi_tools', 'main', 'vroot_dir') || '/opt/ufi-tools/vroot';
 			var ddir = vInfo.data_dir || '/etc/ufi-tools';
-			var vText = vInfo.vroot_exists
-				? ('<code>' + vdir + '</code> — 已占用 <b>' + formatBytes(vInfo.vroot_bytes) + '</b>'
-					+ (vInfo.vroot_avail_bytes ? ('（分区剩余 ' + formatBytes(vInfo.vroot_avail_bytes) + '）') : '')
-					+ ' &nbsp;|&nbsp; 挂载命名空间: '
-					+ (vInfo.ns_active
-						? '<span style="color:#16a34a;font-weight:bold">已激活</span>'
-						: '<span style="color:#6b7280">未挂载</span>'))
-				: ('<code>' + vdir + '</code> — <span style="color:#6b7280">不存在（已清理，启动服务时将自动重建）</span>');
-			var dText = vInfo.data_exists
-				? ('<code>' + ddir + '</code> — 已占用 <b>' + formatBytes(vInfo.data_bytes) + '</b>（口令/主题/上传图片/插件/定时任务）')
-				: ('<code>' + ddir + '</code> — <span style="color:#6b7280">不存在</span>');
-			return '<div style="line-height:1.8;">' + vText + '<br/>' + dText + '</div>';
+
+			var vCard = E('div', { 'class': 'ufi-storage-card' }, [
+				E('div', { 'class': 'ufi-storage-head' }, [
+					E('span', { 'class': 'ufi-storage-title' }, '虚拟环境目录'),
+					E('span', {
+						'class': 'ufi-pill ' + (vInfo.ns_active ? 'ufi-pill-ok' : 'ufi-pill-muted')
+					}, vInfo.ns_active ? '命名空间已激活' : '未挂载')
+				]),
+				E('div', { 'class': 'ufi-storage-path' }, vdir),
+				E('div', { 'class': 'ufi-storage-meta' }, vInfo.vroot_exists
+					? [
+						'已占用 ', E('strong', {}, formatBytes(vInfo.vroot_bytes)),
+						vInfo.vroot_avail_bytes ? (' · 分区剩余 ' + formatBytes(vInfo.vroot_avail_bytes)) : ''
+					]
+					: '目录不存在（已清理，启动服务时自动重建）')
+			]);
+
+			var dCard = E('div', { 'class': 'ufi-storage-card' }, [
+				E('div', { 'class': 'ufi-storage-head' }, [
+					E('span', { 'class': 'ufi-storage-title' }, '配置与上传数据'),
+					E('span', {
+						'class': 'ufi-pill ' + (vInfo.data_exists ? 'ufi-pill-ok' : 'ufi-pill-muted')
+					}, vInfo.data_exists ? '已就绪' : '不存在')
+				]),
+				E('div', { 'class': 'ufi-storage-path' }, ddir),
+				E('div', { 'class': 'ufi-storage-meta' }, vInfo.data_exists
+					? [ '已占用 ', E('strong', {}, formatBytes(vInfo.data_bytes)), '（口令/主题/图片/插件/任务）' ]
+					: '目录不存在')
+			]);
+
+			return E('div', { 'class': 'ufi-storage-grid' }, [ vCard, dCard ]);
 		};
 
 		var oBackup = sMgr.option(form.DummyValue, '_vroot_backup', '备份与恢复');
@@ -505,7 +584,7 @@ return view.extend({
 		oBackup.renderWidget = function() {
 			var fullBtn = E('button', {
 				'type': 'button',
-				'class': 'btn cbi-button cbi-button-action',
+				'class': 'btn cbi-button cbi-button-action ufi-btn-primary',
 				'click': function(ev) { self.handleBackup('full', ev); }
 			}, '打包完整备份（虚拟环境 + 配置）');
 
@@ -521,7 +600,7 @@ return view.extend({
 				'click': function(ev) { self.handleRestoreUpload(ev); }
 			}, '上传备份并恢复…');
 
-			return E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [
+			return E('div', { 'class': 'ufi-btn-row' }, [
 				fullBtn,
 				vrootOnlyBtn,
 				restoreBtn
@@ -550,12 +629,17 @@ return view.extend({
 
 			var items = [ cleanVrootBtn, cleanAllBtn ];
 			if (!canCleanVroot && vInfo.vroot_unsafe_reason) {
-				items.push(E('span', { 'style': 'color:#b91c1c;font-size:12px;' }, vInfo.vroot_unsafe_reason));
+				items.push(E('div', { 'class': 'ufi-err-note' }, vInfo.vroot_unsafe_reason));
 			}
 
-			return E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, items);
+			return E('div', { 'class': 'ufi-btn-row' }, items);
 		};
 
-		return m.render();
+		return m.render().then(function(mapNode) {
+			return E('div', { 'class': 'ufi-luci-root' }, [
+				E('style', {}, SCOPED_CSS),
+				mapNode
+			]);
+		});
 	}
 });
