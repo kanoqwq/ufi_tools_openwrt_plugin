@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-apk add --allow-untrusted --no-network --no-scripts "${APK_FILE:-/work/out/ufi-tools-1.3.3-r13.apk}" >/dev/null 2>&1
+apk add --allow-untrusted --no-network --no-scripts "${APK_FILE:-/work/out/ufi-tools-1.3.3-r14.apk}" >/dev/null 2>&1
 mkdir -p /etc/ufi-tools/uploads /run/ufi-tools
 /usr/bin/ufi-vroot httpd \
     --listen 127.0.0.1:2333 \

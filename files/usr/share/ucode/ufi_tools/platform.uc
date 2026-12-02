@@ -507,24 +507,50 @@ export function read_power_info() {
 	};
 };
 
-export function read_thermal_zones() {
-	let dir = '/sys/class/thermal';
-	let items = sort(filter(fs.lsdir(SYSROOT + dir) || [], n => substr(n, 0, 12) == 'thermal_zone'));
+// Filter out virtual case estimators (frame/front/back/bkchg/skin/shell),
+// unpopulated constant-~60C NTC channels on Unisoc boards (wcn/usb),
+// charger/power-supply thermal zones (chg/battery/bms/tcpm/pd/typec),
+// and abnormal/disabled sensor values (<= 0 mC or >= 120000 mC).
+const THERMAL_EXCLUDE_RE = /(chg|charger|front|back|frame|skin|shell|wcn|usb|battery|bms|tcpm|typec|virtual|dummy)/;
+const THERMAL_CPU_RE = /^(soc|apcpu[0-9]*|core[0-9]*|cluster[0-9]*|big[0-9]*|mid[0-9]*|lit[0-9]*|cpu[0-9]*|gpu)(-|$)/;
+
+export function is_excluded_thermal_zone(ztype) {
+	let lt = lc(trim('' + (ztype || '')));
+	if (lt == '') return true;
+	if (lt == 'soc-thmzone') return false;
+	return !!match(lt, THERMAL_EXCLUDE_RE);
+};
+
+export function read_thermal_zones(root_override) {
+	let base = (root_override != null ? root_override : SYSROOT) + '/sys/class/thermal';
+	let items = sort(filter(fs.lsdir(base) || [], n => !!match(n, /^thermal_zone[0-9]+$/)));
 	let zones = [];
-	let max_temp = -1;
+	let seen = {};
+	let cpu_max = -1;
+	let all_max = -1;
 	for (let name in items) {
-		let ztype = rd(`${dir}/${name}/type`);
-		if (ztype == '' || index(ztype, 'chg') >= 0 || index(ztype, 'front') >= 0 || index(ztype, 'back') >= 0)
-			continue;
-		let ts = rd(`${dir}/${name}/temp`);
+		let zdir = `${base}/${name}`;
+		let mode = trim(fs.readfile(`${zdir}/mode`) || '');
+		if (lc(mode) == 'disabled') continue;
+		let ztype = trim(fs.readfile(`${zdir}/type`) || '');
+		if (is_excluded_thermal_zone(ztype)) continue;
+		let ts = trim(fs.readfile(`${zdir}/temp`) || '');
 		if (!match(ts, /^-?[0-9]+$/)) continue;
 		let tv = int(ts);
-		if (tv >= 0 && tv <= 124000) {
+		// Reject dead/disconnected (<= 0 mC) and open-circuit/abnormal (>= 120 C) readings
+		if (tv <= 0 || tv >= 120000) continue;
+		let lt = lc(ztype);
+		if (exists(seen, lt)) {
+			let idx = seen[lt];
+			if (tv > zones[idx].temp) zones[idx].temp = tv;
+		} else {
+			seen[lt] = length(zones);
 			push(zones, { type: ztype, temp: tv });
-			if (tv > max_temp) max_temp = tv;
 		}
+		if (tv > all_max) all_max = tv;
+		if (match(lt, THERMAL_CPU_RE) && tv > cpu_max) cpu_max = tv;
 	}
-	return { max: max_temp, zones };
+	return { max: (cpu_max >= 0 ? cpu_max : all_max), zones };
 };
 
 export function read_cpu_freq() {

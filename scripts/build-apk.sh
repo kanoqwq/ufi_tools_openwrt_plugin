@@ -5,7 +5,7 @@ set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG_NAME="ufi-tools"
-PKG_VER="1.3.3-r13"
+PKG_VER="1.3.3-r14"
 PKG_ARCH="${PKG_ARCH:-aarch64_generic}"
 RUST_TARGET="${RUST_TARGET:-aarch64-unknown-linux-musl}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/out}"

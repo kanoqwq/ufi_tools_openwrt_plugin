@@ -2,6 +2,7 @@
 // Unit tests for UFI-TOOLS OpenWrt ucode modules (auth, cellular, proxy, sms, config, platform).
 'use strict';
 
+import * as fs from 'fs';
 import * as auth from 'ufi_tools.auth';
 import * as hash from 'ufi_tools.hash';
 import * as cell from 'ufi_tools.cellular';
@@ -102,6 +103,54 @@ function assert_true(name, cond) {
 	let cyc = plat.compute_billing_cycle(31, ts);
 	assert_eq('billing cycle start Jan 31', cyc.start, '2026-01-31');
 	assert_eq('billing cycle end Feb 27', cyc.end, '2026-02-27');
+}
+
+// 7. Thermal sensor filtering (exclude wcn/usb/chg/case-estimators/battery/disabled/out-of-range)
+{
+	let troot = `/tmp/ufi-thm-test-${time()}`;
+	let base = `${troot}/sys/class/thermal`;
+	system(`mkdir -p ${base}`);
+	let fixtures = [
+		['thermal_zone0', 'soc-thmzone', '42500', 'enabled'],
+		['thermal_zone1', 'core0-thmzone', '44000', 'enabled'],
+		['thermal_zone2', 'board-thmzone', '36000', 'enabled'],
+		['thermal_zone3', 'pa-thmzone', '55000', 'enabled'],
+		['thermal_zone4', 'wcn-thmzone', '60000', 'enabled'],
+		['thermal_zone5', 'usb-thmzone', '60000', 'enabled'],
+		['thermal_zone6', 'chg-thmzone', '51000', 'enabled'],
+		['thermal_zone7', 'bkchg-thmzone', '52000', 'enabled'],
+		['thermal_zone8', 'front-thmzone', '48000', 'enabled'],
+		['thermal_zone9', 'back-thmzone', '49000', 'enabled'],
+		['thermal_zone10', 'frame-thmzone', '50000', 'enabled'],
+		['thermal_zone11', 'skin-thmzone', '47000', 'enabled'],
+		['thermal_zone12', 'u30pro-battery', '31000', 'enabled'],
+		['thermal_zone13', 'nr-thmzone', '0', 'enabled'],
+		['thermal_zone14', 'mm-thmzone', '125000', 'enabled'],
+		['thermal_zone15', 'gpu-thmzone', '70000', 'disabled']
+	];
+	for (let f in fixtures) {
+		fs.mkdir(`${base}/${f[0]}`, 0o755);
+		fs.writefile(`${base}/${f[0]}/type`, f[1] + '\n');
+		fs.writefile(`${base}/${f[0]}/temp`, f[2] + '\n');
+		fs.writefile(`${base}/${f[0]}/mode`, f[3] + '\n');
+	}
+	let r = plat.read_thermal_zones(troot);
+	system(`rm -rf ${troot}`);
+	// Headline cpu_temp must be max of CPU/SoC sensors (44000), NOT pa-thmzone (55000) or wcn/usb (60000)
+	assert_eq('thermal cpu_temp prefers CPU/SoC max', r.max, 44000);
+	assert_eq('thermal filtered zone count', length(r.zones), 4);
+	let kept = map(r.zones, z => z.type);
+	assert_true('thermal keeps soc-thmzone', 'soc-thmzone' in kept);
+	assert_true('thermal keeps core0-thmzone', 'core0-thmzone' in kept);
+	assert_true('thermal keeps board-thmzone', 'board-thmzone' in kept);
+	assert_true('thermal keeps pa-thmzone', 'pa-thmzone' in kept);
+	assert_eq('thermal drops wcn-thmzone', 'wcn-thmzone' in kept, false);
+	assert_eq('thermal drops usb-thmzone', 'usb-thmzone' in kept, false);
+	assert_eq('thermal drops frame-thmzone', 'frame-thmzone' in kept, false);
+	assert_eq('thermal drops u30pro-battery', 'u30pro-battery' in kept, false);
+	assert_eq('thermal drops 0mC dead zone', 'nr-thmzone' in kept, false);
+	assert_eq('thermal drops >=120C zone', 'mm-thmzone' in kept, false);
+	assert_eq('thermal drops disabled zone', 'gpu-thmzone' in kept, false);
 }
 
 print(`ucode tests: ${passed} passed, ${failed} failed\n`);

@@ -7,7 +7,7 @@
 #   4. Clean apk del ufi-tools
 set -eu
 
-APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r13.apk}"
+APK_FILE="${APK_FILE:-/work/out/ufi-tools-1.3.3-r14.apk}"
 
 echo "[1/5] Checking APK metadata & installing via apk add --allow-untrusted..."
 apk add --allow-untrusted --no-network --no-scripts "$APK_FILE"
