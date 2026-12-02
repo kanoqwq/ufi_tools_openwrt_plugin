@@ -1,5 +1,6 @@
 # UFI-TOOLS for OpenWrt (`ufi-tools`)
 
+[![CI & Release](https://github.com/kanoqwq/ufi_tools_openwrt_plugin/actions/workflows/ci-release.yml/badge.svg)](https://github.com/kanoqwq/ufi_tools_openwrt_plugin/actions/workflows/ci-release.yml)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12%20APKv3-00B5E2?logo=openwrt&logoColor=white)](https://openwrt.org/)
 [![Arch](https://img.shields.io/badge/arch-aarch64__generic-blue)](#构建与打包)
 [![Runtime](https://img.shields.io/badge/runtime-ucode%20%2B%20Rust-orange)](#架构与特性)

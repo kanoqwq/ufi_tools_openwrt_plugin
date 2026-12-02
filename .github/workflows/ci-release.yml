@@ -1,0 +1,308 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release using Makefile version (v<PKG_VERSION>-r<PKG_RELEASE>)'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Mark release as pre-release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  OPENWRT_VER: '25.12.5'
+  OPENWRT_SDK_FILE: 'openwrt-sdk-25.12.5-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
+  OPENWRT_SDK_SHA256: '1b0316604a3e820b2b008a1baff3f9dac6716af942bef800930e58c7de98c98b'
+  OPENWRT_ROOTFS_FILE: 'openwrt-25.12.5-armsr-armv8-rootfs.tar.gz'
+  OPENWRT_ROOTFS_SHA256: '493336e176fdc1d6a377763e87a58c5854c24f51e83e586b209783e4bb648d42'
+
+jobs:
+  lint:
+    name: Lint & Static Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check JavaScript syntax (Web UI & LuCI)
+        run: |
+          node --check files/usr/share/ufi-tools/www/script/main.js
+          node --check files/usr/share/ufi-tools/www/script/requests.js
+          node --check files/usr/share/ufi-tools/www/script/charts.js
+          node --check files/usr/share/ufi-tools/www/script/utils.js
+          node --check files/www/luci-static/resources/view/ufi-tools/index.js
+
+      - name: Validate JSON, i18n parity, and LF line endings
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+
+          root = pathlib.Path('.')
+          # 1. Validate JSON files
+          json_files = [
+              'files/usr/share/luci/menu.d/luci-app-ufi-tools.json',
+              'files/usr/share/rpcd/acl.d/luci-app-ufi-tools.json',
+              'files/usr/share/ufi-tools/www/manifest.json',
+          ]
+          langs = {}
+          for code in ('zh', 'en', 'ja', 'vi'):
+              p = root / f'files/usr/share/ufi-tools/www/lang/{code}.json'
+              langs[code] = json.loads(p.read_text(encoding='utf-8'))
+          for rel in json_files:
+              json.loads((root / rel).read_text(encoding='utf-8'))
+
+          # 2. Check i18n key coverage across en/ja/vi vs zh (ignoring optional zh-only keys if any)
+          base_keys = set(langs['en'].keys())
+          for code in ('zh', 'en', 'ja', 'vi'):
+              missing = sorted(base_keys - set(langs[code].keys()))
+              if missing:
+                  print(f'ERROR: lang/{code}.json missing {len(missing)} keys: {missing[:10]}', file=sys.stderr)
+                  sys.exit(1)
+              print(f'i18n OK: {code} ({len(langs[code])} keys)')
+
+          # 3. Verify LF line endings on scripts and ucode modules
+          crlf = []
+          for p in root.rglob('*'):
+              if not p.is_file():
+                  continue
+              rel = p.as_posix()
+              if any(x in rel for x in ['.git/', 'vroot/target/', 'out/', 'bionic/', 'files/usr/libexec/ufi-tools/bin/']):
+                  continue
+              if p.suffix in {'.uc', '.sh', '.js', '.json', '.rs', '.toml', '.yml', '.yaml'} or p.name in {'ufi-tools', '95-ufi-tools', 'ufi-api', 'vroot-mgr', 'Makefile'} or 'shims/' in rel:
+                  if b'\r\n' in p.read_bytes():
+                      crlf.append(rel)
+          if crlf:
+              print('ERROR: CRLF detected in:', crlf, file=sys.stderr)
+              sys.exit(1)
+          print('Static checks passed.')
+          PY
+
+  build-and-test:
+    name: Build APK & OpenWrt 25.12 ARM64 E2E
+    needs: lint
+    runs-on: ubuntu-latest
+    outputs:
+      pkg_ver: ${{ steps.meta.outputs.pkg_ver }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      apk_name: ${{ steps.meta.outputs.apk_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve package version
+        id: meta
+        run: |
+          MK_VER=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1 | tr -d '\r\n')
+          MK_REL=$(sed -n 's/^PKG_RELEASE:=//p' Makefile | head -n1 | tr -d '\r\n')
+          MK_FULL="${MK_VER}-r${MK_REL}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            PKG_VER="${TAG_NAME#v}"
+          else
+            PKG_VER="${MK_FULL}"
+            TAG_NAME="v${MK_FULL}"
+          fi
+          echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=ufi-tools-${PKG_VER}.apk" >> "$GITHUB_OUTPUT"
+          echo "Resolved PKG_VER=${PKG_VER}, TAG_NAME=${TAG_NAME}"
+
+      - name: Setup Rust toolchain (aarch64-unknown-linux-musl)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vroot
+
+      - name: Build ufi-vroot (static aarch64 musl)
+        run: |
+          (cd vroot && cargo build --release --locked --target aarch64-unknown-linux-musl)
+          ls -lh vroot/target/aarch64-unknown-linux-musl/release/ufi-vroot
+
+      - name: Cache OpenWrt 25.12 host apk-tools v3
+        id: cache-apk
+        uses: actions/cache@v4
+        with:
+          path: /tmp/openwrt-host-apk
+          key: openwrt-host-apk-${{ env.OPENWRT_VER }}-${{ env.OPENWRT_SDK_SHA256 }}
+
+      - name: Fetch OpenWrt 25.12 host apk binary (if not cached)
+        if: steps.cache-apk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/openwrt-host-apk /tmp/sdk-dl
+          URL="https://downloads.openwrt.org/releases/${OPENWRT_VER}/targets/armsr/armv8/${OPENWRT_SDK_FILE}"
+          curl -fsSL --retry 3 -o "/tmp/sdk-dl/${OPENWRT_SDK_FILE}" "$URL"
+          echo "${OPENWRT_SDK_SHA256}  /tmp/sdk-dl/${OPENWRT_SDK_FILE}" | sha256sum -c -
+          tar --zstd -xf "/tmp/sdk-dl/${OPENWRT_SDK_FILE}" -C /tmp/sdk-dl --wildcards '*/staging_dir/host/bin/apk'
+          cp /tmp/sdk-dl/*/staging_dir/host/bin/apk /tmp/openwrt-host-apk/apk
+          chmod 0755 /tmp/openwrt-host-apk/apk
+          rm -rf /tmp/sdk-dl
+          /tmp/openwrt-host-apk/apk --version
+
+      - name: Package OpenWrt 25.12 APKv3
+        env:
+          PKG_VER: ${{ steps.meta.outputs.pkg_ver }}
+          APK_BIN: /tmp/openwrt-host-apk/apk
+          UFI_VROOT_BIN: ${{ github.workspace }}/vroot/target/aarch64-unknown-linux-musl/release/ufi-vroot
+        run: |
+          sh scripts/build-apk.sh
+          ls -lh out/
+          cat out/SHA256SUMS
+          test -f "out/ufi-tools-${PKG_VER}.apk"
+
+      - name: Set up QEMU (linux/arm64)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Cache OpenWrt 25.12 ARM64 rootfs
+        id: cache-rootfs
+        uses: actions/cache@v4
+        with:
+          path: /tmp/openwrt-rootfs
+          key: openwrt-rootfs-${{ env.OPENWRT_VER }}-${{ env.OPENWRT_ROOTFS_SHA256 }}
+
+      - name: Prepare OpenWrt 25.12 ARM64 test container
+        run: |
+          mkdir -p /tmp/openwrt-rootfs
+          if [ ! -f "/tmp/openwrt-rootfs/${OPENWRT_ROOTFS_FILE}" ]; then
+            URL="https://downloads.openwrt.org/releases/${OPENWRT_VER}/targets/armsr/armv8/${OPENWRT_ROOTFS_FILE}"
+            curl -fsSL --retry 3 -o "/tmp/openwrt-rootfs/${OPENWRT_ROOTFS_FILE}" "$URL"
+            echo "${OPENWRT_ROOTFS_SHA256}  /tmp/openwrt-rootfs/${OPENWRT_ROOTFS_FILE}" | sha256sum -c -
+          fi
+          docker import --platform linux/arm64 "/tmp/openwrt-rootfs/${OPENWRT_ROOTFS_FILE}" openwrt-25.12-arm64:base
+          docker run --name owrt-prep --platform linux/arm64 openwrt-25.12-arm64:base /bin/sh -c '
+            mkdir -p /var/lock /run /tmp
+            apk update
+            apk add uhttpd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ucode-mod-uloop ucode-mod-socket liblucihttp-ucode luci-base ca-bundle curl
+          '
+          docker commit owrt-prep openwrt-25.12-arm64:ci
+          docker rm -f owrt-prep
+
+      - name: Run ucode unit tests (55 assertions)
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "${{ github.workspace }}:/work" \
+            openwrt-25.12-arm64:ci \
+            /bin/sh /work/tests/run_ucode_tests.sh
+
+      - name: Run full APK + HTTP + KanoAuth + vroot + Bionic E2E tests
+        env:
+          PKG_VER: ${{ steps.meta.outputs.pkg_ver }}
+        run: |
+          docker run --rm --privileged --platform linux/arm64 \
+            -v "${{ github.workspace }}:/work" \
+            -e "APK_FILE=/work/out/ufi-tools-${PKG_VER}.apk" \
+            openwrt-25.12-arm64:ci \
+            /bin/sh /work/tests/test_apk_e2e.sh
+
+      - name: Run vroot-mgr backup / restore / cleanup E2E tests
+        env:
+          PKG_VER: ${{ steps.meta.outputs.pkg_ver }}
+        run: |
+          docker run --rm --privileged --platform linux/arm64 \
+            -v "${{ github.workspace }}:/work" \
+            -e "APK_FILE=/work/out/ufi-tools-${PKG_VER}.apk" \
+            openwrt-25.12-arm64:ci \
+            /bin/sh /work/tests/test_vroot_mgr.sh
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ufi-tools-${{ steps.meta.outputs.pkg_ver }}-aarch64_generic
+          path: |
+            out/${{ steps.meta.outputs.apk_name }}
+            out/SHA256SUMS
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: build-and-test
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download verified APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ufi-tools-${{ needs.build-and-test.outputs.pkg_ver }}-aarch64_generic
+          path: release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.build-and-test.outputs.tag_name }}
+          PKG_VER: ${{ needs.build-and-test.outputs.pkg_ver }}
+          APK_NAME: ${{ needs.build-and-test.outputs.apk_name }}
+          IS_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease == true }}
+        run: |
+          SHA=$(awk '{print $1}' release-assets/SHA256SUMS)
+          SIZE=$(ls -lh "release-assets/${APK_NAME}" | awk '{print $5}')
+          cat > release-notes.md <<EOF
+          ## UFI-TOOLS for OpenWrt 25.12 (${TAG_NAME})
+
+          适用于 OpenWrt 25.12 (\`aarch64_generic\`)，支持离线安装：
+          - [kanoqwq/e5-linux](https://github.com/kanoqwq/e5-linux)
+          - [kanoqwq/mu300-linux](https://github.com/kanoqwq/mu300-linux)
+          - [kanoqwq/u30pro_openwrt](https://github.com/kanoqwq/u30pro_openwrt)
+
+          ### 安装 / 升级命令
+
+          \`\`\`sh
+          apk add --allow-untrusted /tmp/${APK_NAME}
+          \`\`\`
+
+          无外网环境可追加 \`--no-network\`。默认访问地址为 \`http://<设备IP>:2333\`，初始口令 \`admin\`（请在 LuCI \`服务 -> UFI-TOOLS\` 中修改）。
+
+          ### 文件校验
+
+          | 文件名 | 大小 | SHA256 |
+          | :--- | :---: | :--- |
+          | \`${APK_NAME}\` | ${SIZE} | \`${SHA}\` |
+          EOF
+
+          EXTRA_FLAGS=""
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            EXTRA_FLAGS="--prerelease"
+          fi
+
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" \
+              "release-assets/${APK_NAME}" \
+              "release-assets/SHA256SUMS" \
+              --clobber
+            gh release edit "${TAG_NAME}" --notes-file release-notes.md ${EXTRA_FLAGS}
+          else
+            gh release create "${TAG_NAME}" \
+              "release-assets/${APK_NAME}" \
+              "release-assets/SHA256SUMS" \
+              --target "${GITHUB_SHA}" \
+              --title "UFI-TOOLS OpenWrt ${TAG_NAME}" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              ${EXTRA_FLAGS}
+          fi
